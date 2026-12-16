@@ -74,7 +74,8 @@ export function normalizeApproveConfig(raw) {
     config.judgeMaxTokens = Math.floor(source.judgeMaxTokens)
   }
   if (Array.isArray(source.denyKeywords)) {
-    config.denyKeywords = source.denyKeywords.map(textOf).filter((item) => item !== '')
+    // 关键词末尾的空格有意义（'format ' 不该命中 'information'）：只丢掉空条目，不 trim。
+    config.denyKeywords = source.denyKeywords.filter((item) => typeof item === 'string' && item.trim() !== '')
   }
   for (const key of ['allowRules', 'denyRules']) {
     if (!Array.isArray(source[key])) continue
@@ -121,8 +122,8 @@ export function looksLikeHardDeny(text, denyKeywords) {
   const haystack = String(text ?? '').toLowerCase()
   const list = Array.isArray(denyKeywords) ? denyKeywords : DEFAULT_DENY_KEYWORDS
   for (const keyword of list) {
-    const needle = textOf(keyword).toLowerCase()
-    if (needle !== '' && haystack.includes(needle)) return true
+    const needle = typeof keyword === 'string' ? keyword.toLowerCase() : ''
+    if (needle.trim() !== '' && haystack.includes(needle)) return true
   }
   return false
 }

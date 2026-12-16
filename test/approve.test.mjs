@@ -54,6 +54,7 @@ test('normalizeApproveConfig：补默认值、丢掉脏规则、接受关闭开�
   assert.equal(custom.confirmThreshold, 5)
   assert.equal(custom.allowRules.length, 1)
   assert.deepEqual(custom.denyKeywords, ['rm -rf'])
+  assert.deepEqual(normalizeApproveConfig({ denyKeywords: ['sudo '] }).denyKeywords, ['sudo '], '关键词尾随空格保留（不 trim）')
 })
 
 test('looksLikeHardDeny：命中危险词（不区分大小写），空表永不命中', () => {
@@ -61,6 +62,8 @@ test('looksLikeHardDeny：命中危险词（不区分大小写），空表永不
   assert.equal(looksLikeHardDeny('BASH RM -RF /tmp/x', DEFAULT_DENY_KEYWORDS), true)
   assert.equal(looksLikeHardDeny('bash npm test', DEFAULT_DENY_KEYWORDS), false)
   assert.equal(looksLikeHardDeny('rm -rf', []), false)
+  assert.equal(looksLikeHardDeny('collect information about the repo', DEFAULT_DENY_KEYWORDS), false, '"information" 不该被 "format " 命中')
+  assert.equal(looksLikeHardDeny('format disk', DEFAULT_DENY_KEYWORDS), true)
 })
 
 test('ruleMatches：给的字段都要对上，contains 不区分大小写', () => {
