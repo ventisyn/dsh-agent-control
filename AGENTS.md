@@ -14,7 +14,7 @@
 
 ## 2. 项目地图
 
-`dsh-plugin-besket` 是 DSH 的持久插件：把三件破坏性操作收进一个插件，共用一套确认与失败语义；另有两个浏览器端只读组件行（任务完成提醒、每轮花费）。它只用 DSH 的公开 API，不 fork、不 vendoring、不复制第三方插件源码。
+`dsh-plugin-besket` 是 DSH 的持久插件：把三件破坏性操作收进一个插件，共用一套确认与失败语义；另有两个浏览器端只读组件行（任务完成提醒、每轮花费）和一个自动审批门控组件行（自动审批，`approve`）。它只用 DSH 的公开 API，不 fork、不 vendoring、不复制第三方插件源码。
 
 - **会话级**：列会话、把会话连同磁盘目录与工作区记账一起删掉
 - **轮次级**：从模型可见上下文里移除一轮对话（会话、后面的轮次、append-only 日志都保留）
@@ -126,7 +126,7 @@ POST /api/besket/shutdown            # {} → 202，只有界面入口，没有�
 ```
 
 - 失败一律 `{ ok: false, error: { code, message } }`，状态码 400 / 403 / 404 / 409 / 423 / 429 / 501。
-- 宿主准入（0.3.0-rc.3 起）：WebServer 路由的 `auth` 默认为 `required`（要已认证的 Peer），`connection.requestRejection` 已移除。四个 POST 路由在宿主准入之后仍过 `assertTrustedJsonRequest`：本插件自己的同源 Origin / 自定义头 `x-dsh-plugin-besket: 1` 兜底，再要求 JSON content-type。请求体必须校验字段、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、首字符是字母或数字、拒绝 `..`）与 64 KiB 上限——不校验的话 `.` 或 `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉。
+- 宿主准入（0.3.0-rc.3 起）：WebServer 路由的 `auth` 默认为 `required`（要已认证的 Peer），`connection.requestRejection` 已移除。五个 POST 路由在宿主准入之后仍过 `assertTrustedJsonRequest`：本插件自己的同源 Origin / 自定义头 `x-dsh-plugin-besket: 1` 兜底，再要求 JSON content-type。请求体必须校验字段、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、首字符是字母或数字、拒绝 `..`）与 64 KiB 上限——不校验的话 `.` 或 `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉。
 - ⚠️ `GET /restart/status` 必须显式 `auth: 'anonymous'`：辅助进程拿它当就绪探针，没有浏览器凭据，默认 `required` 会 401 掉它、重启就永远等不到「就绪」。其余路由不覆盖 `auth`（宿主默认 required）。
 - 错误码：`TARGET_NOT_FOUND` / `TURN_NOT_CLOSED` / `TURN_COMPACTED` / `AGENT_BUSY` / `DELETE_FAILED` / `REQUEST_DENIED` / `RESTART_*` / `SHUTDOWN_*`。`DELETE_FAILED` 必须单独存在：把未知异常都归成 `AGENT_BUSY`，每次兼容性故障都会显示成「任务正在运行，请结束后再删除」。
 - 路由注册要把 disposer 返回出去（`ctx.effect(() => ctx.webServer.register({...}))`）：`register` 对重复 `(kind, path)` 会抛错。`/restart` 的三重校验与 `/shutdown` 的响应顺序见 [docs/CONTRACT.md](docs/CONTRACT.md) 第 1 节。
@@ -346,7 +346,7 @@ dsh plugin --profile <profile 名> add link:<本地 clone 路径>
 
 ⚠️ pnpm 的 lockfile 锁的是 commit hash，推了新提交后必须重跑一次 `add`，否则装进去的还是旧 commit。
 
-详细文档：[契约与路由](docs/CONTRACT.md) · [十三个坑](docs/PITFALLS.md) · [发布与分支](docs/RELEASING.md) · [术语](GLOSSARY.md)
+详细文档：[契约与路由](docs/CONTRACT.md) · [十四个坑](docs/PITFALLS.md) · [发布与分支](docs/RELEASING.md) · [术语](GLOSSARY.md)
 
 ## 附录：旧节号对照
 

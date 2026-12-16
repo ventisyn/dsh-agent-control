@@ -20,6 +20,8 @@ GET  /api/besket/notify/status          # 「任务完成提醒」组件的只�
                                                # 没有 POST、没有请求体、没有模型工具——铃声与系统通知都在浏览器里（第 6 节）
 GET  /api/besket/cost/status            # 「每轮花费」组件的只读探针（同上）；这一行同样**只有这一条路由**
                                                # 没有 POST、没有请求体、没有模型工具——花费也在浏览器里（第 6 节）
+GET  /api/besket/approve/status         # 「自动审批」组件的只读探针 + 门控状态摘要（第 8 节）
+POST /api/besket/approve/config         # { enabled: boolean } → 改总开关（config.json）；走 assertTrustedJsonRequest
 GET  /api/besket/restart/status         # { ok, bootId, pid, startedAt, port, canRestart, unsupportedReason?,
                                                #   blockers: { sessions: [...], jobs: number }, pending, last }
                                                # 热重启：**同时是辅助进程的就绪探针**，所以它必须允许无凭据访问；
@@ -32,12 +34,12 @@ POST /api/besket/shutdown               # { }（可空体）→ 202 { ok }
                                                # 与 /restart 共用同一道可信校验；⚠️ 响应必须**先于**退出发出（见 3.9）
 ```
 
-失败一律 `{ ok: false, error: { code, message } }`，状态码由错误码映射（400 / 403 / 404 / 409 / 423 / 429 / 501）。**自建路由的准入（0.3.0-rc.3 起）**：宿主给 WebServer 路由加了 `auth` 策略，默认 `required`（要求已认证的 Peer）——`webserver/authorize` 在 handler 之前就完成来源 + 凭据检查，旧的 `ctx.connection.requestRejection` 已移除。本插件的路由都不覆盖 `auth`（沿用默认 required），只有 `GET /restart/status` 显式 `auth: 'anonymous'`（见下）。四个 POST 路由（`/session/delete`、`/turn/delete`、`/restart`、`/shutdown`）在宿主准入之后仍过本插件的 `assertTrustedJsonRequest`（`src/host-wiring.mjs`）：先可信校验、后要求 `content-type: application/json`（否则别的网页能用 `<form enctype="text/plain">` 跨站触发）。可信校验是本插件自己的兜底——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-plugin-besket: 1`。删除路由被拒的错误码是 `REQUEST_DENIED`（403），与 `RESTART_DENIED` / `SHUTDOWN_DENIED` 分开。`GET /sessions`、`GET /turns` 只读，不加这道校验。因此：
+失败一律 `{ ok: false, error: { code, message } }`，状态码由错误码映射（400 / 403 / 404 / 409 / 423 / 429 / 501）。**自建路由的准入（0.3.0-rc.3 起）**：宿主给 WebServer 路由加了 `auth` 策略，默认 `required`（要求已认证的 Peer）——`webserver/authorize` 在 handler 之前就完成来源 + 凭据检查，旧的 `ctx.connection.requestRejection` 已移除。本插件的路由都不覆盖 `auth`（沿用默认 required），只有 `GET /restart/status` 显式 `auth: 'anonymous'`（见下）。五个 POST 路由（`/session/delete`、`/turn/delete`、`/restart`、`/shutdown`、`/approve/config`）在宿主准入之后仍过本插件的 `assertTrustedJsonRequest`（`src/host-wiring.mjs`）：先可信校验、后要求 `content-type: application/json`（否则别的网页能用 `<form enctype="text/plain">` 跨站触发）。可信校验是本插件自己的兜底——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-plugin-besket: 1`。删除路由被拒的错误码是 `REQUEST_DENIED`（403），与 `RESTART_DENIED` / `SHUTDOWN_DENIED` 分开。`GET /sessions`、`GET /turns` 只读，不加这道校验。因此：
 
 - 请求体必须校验：字段存在、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、**首字符必须是字母或数字**、去掉 `session-` 前缀后同样如此、拒绝 `..`；否则 `.` / `session-` / `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉）、长度上限、请求体上限 64 KiB
 - **不要在 UI 之外额外暴露批量删除**，除非当轮就想清楚误删的后果
 - 端口若绑到非回环地址（`webServer.config.host` 支持 `0.0.0.0`），等于把「删除我的会话」暴露给整个网络；文档与 README 里要写明
-- **`POST /restart` 是这里唯一会改变进程状态的接口，可信校验（两个删除路由与 `/shutdown` 用的是同一道）**：宿主 WebServer 的 `auth`（默认 required）先做来源 + 凭据准入，然后本插件自己的规则——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-plugin-besket: 1`。缺了这道校验，任何能打开一个网页的人都能 CSRF 掉整个实例。
+- **`POST /restart` 是这里唯一会改变进程状态的接口，可信校验（两个删除路由、`/shutdown` 与 `/approve/config` 用的是同一道）**：宿主 WebServer 的 `auth`（默认 required）先做来源 + 凭据准入，然后本插件自己的规则——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-plugin-besket: 1`。缺了这道校验，任何能打开一个网页的人都能 CSRF 掉整个实例。
   - 0.3.0-rc.3 的 `auth` 默认 `required`：没有浏览器凭据的请求在 webserver 层就被 401/403 掉，到不了 handler（旧版靠 `ctx.connection.requestRejection` 做的也是这件事，接口已删）。
 - `GET /restart/status` 必须显式 `auth: 'anonymous'`：辅助进程在新进程刚起来、还没有任何凭据的时候就要靠它判断就绪，默认 `required` 会把它 401 掉、重启就永远等不到「就绪」。它只读、不改变任何状态，可以接受这个暴露面（能访问端口的人能读到 pid / 端口 / 阻塞会话 id / 最近一次结果）。
 
@@ -173,7 +175,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
   `entry.options.name`。判据是**行存不存在**，不看它开没开（开着的行自己会装；关掉的行走不到 `apply`）。
   **拿不到 loader 服务时返回 false**（= 照旧全装）：这是保守的一侧——查不到行的信息不该让全部功能消失。
   - 为什么这条判定及时：patch 是**一次性**合并成一个 entry 列表再 `root.update(...)` 的
-    （`dsh-app-boot` 的 `applyEntryPatches` → `EntryGroup.update`，六个 entry 在同一个 tick 里进入 loader 的
+    （`dsh-app-boot` 的 `applyEntryPatches` → `EntryGroup.update`，七个 entry 在同一个 tick 里进入 loader 的
     `store`），所以主入口 apply 时兄弟们已经在树上了。
 - 六个组件的接线**只有一份实现**（`src/host-wiring.mjs` 的 `applySessionFeature` / `applyTurnFeature` /
   `applyRestartFeature` / `applyNotifyFeature` / `applyCostFeature` / `applyApproveFeature`）：主入口与六个子插件行调用的是同一份，子插件各自只调用自己那一个。

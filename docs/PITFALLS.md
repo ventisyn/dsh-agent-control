@@ -1,6 +1,6 @@
 # PITFALLS：踩过的坑与实现细节
 
-[AGENTS.md](AGENTS.md) 第 5 节只留最容易重犯的三条，这里是全部的十三个坑，以及归档遮盖那段实现经过。换 harness 版本、改删除逻辑、或要弄清某处为什么这么写时读。本文件内容按 2026-10-15 从 AGENTS.md 原样搬移，只改了标题层级。
+[AGENTS.md](AGENTS.md) 第 5 节只留最容易重犯的三条，这里是全部的十四个坑，以及归档遮盖那段实现经过。换 harness 版本、改删除逻辑、或要弄清某处为什么这么写时读。本文件内容按 2026-10-15 从 AGENTS.md 原样搬移，只改了标题层级。
 
 ## 1. 踩过的坑（换 harness 版本时最容易重犯）
 
@@ -97,6 +97,13 @@
   - 「测试通知」用唯一的会话 id 派生 tag（`preview-<时间戳>`），连点两次也不会被浏览器当成「同一会话替换」而静默吞掉。
   - `requestPermission()` 在部分环境（无头浏览器、被站点策略阻断的页面）会返回一个**永不落定**的 Promise：授权框不弹、也不 resolve。调用方必须加超时兜底并按当前权限给出结果，否则按钮点下去连「没有权限」都看不到——真机复现过，点击前后界面没有任何变化。
 
+**⑭ 改了工作区目录名，历史会话的 `cwd` 不会跟着改**
+
+- 现象：仓库改名（`dsh-agent-control` → `dsh-plugin-besket`）后，文件夹、`workspace.json` 的 `path` / `title`、投影缓存都改到新路径了，但旧会话的下一轮突然失败：`working-directory: directory does not exist: "…\dsh-agent-control"; the current working directory "…\dsh-agent-control" is also unavailable`（`WORKING_DIRECTORY_UNAVAILABLE`）。
+- 根因：会话日志第一行（header）的 `cwd` 是创建时写进日志的，不会随工作区改名而改；`workingDirectory` 投影由 `header.cwd` 初始化、只在 `workspace-root/change` 事件上更新，旧会话没有这种事件。`ensure()` 里先校验「当前目录」（仍是旧路径），失败后回退到会话原始 `cwd`（也是旧路径），同样不存在 → 报上面的错。日志是多帧 zstd 的追加文件，直接改 header 要重写压缩日志。
+- 结论：改目录名后想保留旧会话，就要让旧路径继续能到达新目录（NTFS 目录联接：`cmd /c mklink /J <旧路径> <新目录>`；删除用 `cmd /c rmdir <旧路径>`，只删链接、不动目标）。删链接之前先清掉仍记着旧 cwd 的会话；只要还剩一个，旧路径就必须一直有效。判断哪个会话还记着旧路径要读 header：`/api/besket/sessions` 的 `cwd` 来自工作区记账，会显示新路径，不代表 header 已经更新。
+- 补充：新建会话的磁盘目录 slug 按创建时的 cwd 决定；改名后建的会话落在新 slug 目录里，旧 slug 目录下仍留着旧会话。slug 只按遍历找，不要按当前工作区路径推导（§2）。
+
 ### 需要重点盯的耦合面（预判，落地时逐条实测）
 
 - **会话在磁盘上的目录形状**：`<DSH_HOME>/sessions/<slug>/<id>/` 的两级结构与 id 的两种拼写都是实现细节。诊断：故意造一个 `session-<n>` 形式的 id，删除必须同样有效。
@@ -166,18 +173,18 @@ besket-restart (dsh-plugin-besket/restart): pending (waiting for service: besket
 
 启动日志里同样是一条 `dsh: warning: 3 entries did not activate`。
 
-> 上面这段输出是四行结构（主行 + 三个组件行）时的实测。现在是**六行结构**（主行 + 五个组件行），关主行会报 `5 entries did not activate`，`pending` 列表里是 `besket-session` / `-turn` / `-restart` / `-notify` / `-cost` 五条——机制不变。
+> 上面这段输出是四行结构（主行 + 三个组件行）时的实测。现在是**七行结构**（主行 + 六个组件行），按同一机制关主行会报 `6 entries did not activate`，`pending` 列表里是 `besket-session` / `-turn` / `-restart` / `-notify` / `-cost` / `-approve` 六条（七行结构下的这条提示未单独实测，机制不变）。
 
-**这是什么**：五个组件行 `inject` 主行提供的本体服务（AGENTS.md 3.10）。主行被关掉时那个服务不存在，
-五行的 fiber 停在 `pending`，宿主就按「有行没激活」的口径报一条 warning。**实例照常启动、界面照常工作、
+**这是什么**：六个组件行 `inject` 主行提供的本体服务（AGENTS.md 3.10）。主行被关掉时那个服务不存在，
+六行的 fiber 停在 `pending`，宿主就按「有行没激活」的口径报一条 warning。**实例照常启动、界面照常工作、
 开回主行立刻恢复**——这是设计生效的证明，不是故障。
 
 **为什么不去消除这条提示**：唯一能少报一条的办法是放弃服务依赖、改用"主行先立一个进程内标志、组件行检查它"。
 那条路走不通：loader 用 `Promise.all` 并发创建各行，谁先 `apply` 没有保证，靠顺序的门会**随机失效**。
 宁可留一条措辞不准确的 warning（而且界面上的行状态是准确的：「等待依赖」），也不要一个有时管用有时不管用的总闸。
 
-**界面侧的事实**（2026-10-16 实测；那天是四行结构，此后先加过一个合用的 observe 行，再拆成 notify 与 cost 两行）：关掉主行后插件列表显示 `共 4 个 · 1 已停用`（现在是六行，会显示 `共 6 个`），主行「已关闭」，
-五个组件行「**等待依赖**」而它们自己的开关仍是开着的——两级开关如实呈现；五条组件探针与 `/sessions` 全部 401，
+**界面侧的事实**（2026-10-16 实测；那天是四行结构，此后先加过一个合用的 observe 行，再拆成 notify 与 cost 两行，之后又加了 approve）：关掉主行后插件列表显示 `共 4 个 · 1 已停用`（现在是七行，会显示 `共 7 个`），主行「已关闭」，
+六个组件行「**等待依赖**」而它们自己的开关仍是开着的——两级开关如实呈现；六条组件探针与 `/sessions` 全部 401，
 与未知路由的响应逐字相同（一个路由都没注册）。
 
-**浏览器端的开关同样只能「先探测、后注册」**：槽位一旦注册就不能在运行中卸载，所以客户端在挂载时先把五条组件探针各拉一次（`GET /api/besket/session/status`、`.../turn/status`、`.../restart/status`、`.../notify/status`、`.../cost/status`），探不到就不注册对应槽位、也不订阅完成事件（铃声与系统通知一起下线）；方向永远是「少显示」——宁可少一个入口，也不要留一个点了报错的按钮。这条对 notify 与 cost 两行尤其重要：它们的功能全在浏览器里，host 端没有可回退的路由，判据只能来自各自的探针（见 AGENTS.md 3.11、3.12）。
+**浏览器端的开关同样只能「先探测、后注册」**：槽位一旦注册就不能在运行中卸载，所以客户端在挂载时先把六条组件探针各拉一次（`GET /api/besket/session/status`、`.../turn/status`、`.../restart/status`、`.../notify/status`、`.../cost/status`、`.../approve/status`），探不到就不注册对应槽位、也不订阅完成事件（铃声与系统通知一起下线）；方向永远是「少显示」——宁可少一个入口，也不要留一个点了报错的按钮。这条对 notify 与 cost 两行尤其重要：它们的功能全在浏览器里，host 端没有可回退的路由，判据只能来自各自的探针（见 AGENTS.md 3.11、3.12）。
