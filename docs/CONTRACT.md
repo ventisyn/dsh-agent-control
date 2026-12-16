@@ -143,14 +143,14 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 
 ## 6. 组件级开关（AGENTS.md 3.10）
 
-插件列表里本插件下有**六行**：core（`agent-control`）+ 五个组件行（`agent-control-session` /
-`-turn` / `-restart` / `-notify` / `-cost`）。每一行是 `cordis.patch.yml` 的 `insert:` 里一个 entry；右侧的开关调用宿主的
+插件列表里本插件下有**七行**：core（`agent-control`）+ 六个组件行（`agent-control-session` /
+`-turn` / `-restart` / `-notify` / `-cost` / `-approve`）。每一行是 `cordis.patch.yml` 的 `insert:` 里一个 entry；右侧的开关调用宿主的
 `pluginManager/setPluginEnabled(entryId, enabled)`：宿主把那一行标成 `disabled` 写进 **profile 的 patch**，
 **重启实例后**生效。
 
 **关键：被禁用的行，loader 根本不会调用它的 `apply`。**（`cordis-plugin-loader` 的 `Entry.update`：
 `if (this.disabled) { this.fiber?.dispose(); return }`；`Entry.disabled` 连祖先组一起算。）所以「关掉一个组件」
-= 那一行的接线从来不执行，而不是「装上了再关」——这也意味着：**主入口不能无条件把五个组件都装上**，
+= 那一行的接线从来不执行，而不是「装上了再关」——这也意味着：**主入口不能无条件把六个组件都装上**，
 否则关掉子行完全不起作用（路由还在、界面照样显示入口）。
 
 于是「谁负责注册」只有一条规则：
@@ -168,8 +168,8 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
   - 为什么这条判定及时：patch 是**一次性**合并成一个 entry 列表再 `root.update(...)` 的
     （`dsh-app-boot` 的 `applyEntryPatches` → `EntryGroup.update`，六个 entry 在同一个 tick 里进入 loader 的
     `store`），所以主入口 apply 时兄弟们已经在树上了。
-- 五个组件的接线**只有一份实现**（`src/host-wiring.mjs` 的 `applySessionFeature` / `applyTurnFeature` /
-  `applyRestartFeature` / `applyNotifyFeature` / `applyCostFeature`）：主入口与五个子插件行调用的是同一份，子插件各自只调用自己那一个。
+- 六个组件的接线**只有一份实现**（`src/host-wiring.mjs` 的 `applySessionFeature` / `applyTurnFeature` /
+  `applyRestartFeature` / `applyNotifyFeature` / `applyCostFeature` / `applyApproveFeature`）：主入口与六个子插件行调用的是同一份，子插件各自只调用自己那一个。
   `applyNotifyFeature` 与 `applyCostFeature` 各只注册一条只读探针；notify 行的铃声与系统通知、cost 行的花费都在浏览器里（见本节末尾「notify 与 cost 两行」）。
 - **认领表**（`claimFeature`）挡住同一进程里的重复注册：`webServer.register` 对同一个 `(kind, path)`
   会抛错，工具也不该注册两次。先到先得、后到的跳过（只在 debug / info 级留一行线索），认领在
@@ -179,7 +179,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
   这时直接返回——不注册路由、不注册工具、不订阅事件、也不抛错（关掉一个组件不该让实例起不来）。
   两条路都通：宿主开关写行级 `disabled`（loader 不 apply），手写 `config.enabled: false`（apply 立刻返回）。
 - **客户端靠探针判断「组件在不在」**：每个组件在自己的路由命名空间下有一条只读探针
-  （`GET /api/agent-control/session/status`、`.../turn/status`、`.../notify/status`、`.../cost/status`；热重启复用已有的 `GET /restart/status`），
+  （`GET /api/agent-control/session/status`、`.../turn/status`、`.../notify/status`、`.../cost/status`、`.../approve/status`；热重启复用已有的 `GET /restart/status`），
   返回 `{ ok: true, enabled: true }`。客户端在挂载时各拉一次，**先探测、后注册**（槽位一旦注册就不能在
   运行中卸载），探不到（404 / 鉴权 fallback / 超时）就不注册对应的槽位内容；方向是安全的那一侧——
   宁可少显示一个按钮，也不留一个点了报错的按钮。排障抓手 `window.__dshAgentControl.features()`
@@ -189,7 +189,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 
 ### notify 与 cost 两行（提醒与花费）
 
-这两个组件行是五个组件行里**没有状态变更路由**的两行：`agent-control-notify` 承载任务完成提醒（铃声 + 可选的系统通知），`agent-control-cost` 承载每轮回复下方的花费估算。两件事互不相干（要铃声不要花费、或反过来都是常见用法），所以是两个**独立开关**，各有一条只读探针、各注册自己的界面入口。内部仍沿用 `observe` 作统称（`localStorage` 键与排障抓手 `window.__dshAgentControl.observe`），但**插件列表里没有叫 `observe` 的行**。
+这两个组件行是六个组件行里**没有状态变更路由**的两行：`agent-control-notify` 承载任务完成提醒（铃声 + 可选的系统通知），`agent-control-cost` 承载每轮回复下方的花费估算。两件事互不相干（要铃声不要花费、或反过来都是常见用法），所以是两个**独立开关**，各有一条只读探针、各注册自己的界面入口。内部仍沿用 `observe` 作统称（`localStorage` 键与排障抓手 `window.__dshAgentControl.observe`），但**插件列表里没有叫 `observe` 的行**。
 
 - **host 端各只有一条只读探针**：`GET /api/agent-control/notify/status` 与 `GET /api/agent-control/cost/status`，都返回 `{ ok: true, enabled: true }`。没有 POST、没有请求体、没有模型工具——两行都不参与删除与重启那套确认、错误码与可信校验，那几个机制是给破坏性操作用的。
 - **客户端三个槽位条目，按各自探针分别注册**：cost 行的每轮花费徽章挂在 `conversation.chat.turnTail`（`id: agent-control-turn-cost`，`order: 100`；它前面是轮次组件的已删轮次隐藏标记，`order: 90`）；notify 行的设置节进入 `settings.section`（`id: agent-control-notify`，`order: 510`）；cost 行的设置节同样进入 `settings.section`（`id: agent-control-cost`，`order: 520`）。热重启那一节是 `order: 500`。全部**先探测、后注册**（槽位一旦注册无法在运行中卸载），探不到对应行就不注册它那部分入口。
@@ -197,7 +197,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 - **数据来源**：notify 订阅 `uiSession.sessionStatus`，用 `running` 的 true → false 边沿判定（首次快照与重复快照都不响，子代理会话不响）；cost 读 Chat 发布在 `conversation.chat.turnTail` 的 `turn-tail.tokenUsage`（`uncachedInputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens` 与 `routes`）。两者都是宿主公开面，但字段名要在活页面核对。
 - **金额是估算**：价目表内置 DeepSeek 公开价（高峰 / 空闲两档），峰谷按北京时间工作日 09:00–12:00、14:00–18:00 判定；节假日按工作日算（会高估）；未知模型显示「—」。它是**估算**，不是账单——README 与界面文案都必须这么写。
 - **音频需要一次用户手势**：没有用户手势时音频上下文起不来，铃声静默降级。
-- **系统通知（同一行里的子开关）**：纯客户端 `Notification` API（不调 PowerShell / osascript，网页版与桌面版同一份代码，桌面版里的通知身份由承载页面的宿主决定）。默认 `false`；设置项 `systemNotify`，`normalizeObservePrefs` 只认 `source.systemNotify === true`。**权限只能从用户手势发起**：设置页复选框的 `onChange` 与「测试通知」按钮调 `requestNotificationPermission()`；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。通知形状：title「任务完成」、body 是会话标题（拿不到标题时「一轮回复已经结束」）、`silent: true`（声音归铃声）、`tag` 为 `dsh-agent-control:<sessionId>`（同一会话替换而不是堆叠）；点击通知聚焦窗口并调用 `uiWorkspace.openSession(sessionId)`。排障抓手 `window.__dshAgentControl.observe.systemNotify = { supported, permission, request, show }`，计数在 `observe.stats().notifications`。`client.js` 内嵌 `MESSAGES` 的 `notify.system.*`（zh / en）与 `locale/notify/{zh,en}.json` 的 `meta.description` 同步描述它。
+- **系统通知（同一行里的子开关）**：纯客户端 `Notification` API（不调 PowerShell / osascript，网页版与桌面版同一份代码，桌面版里的通知身份由承载页面的宿主决定）。默认 `false`；设置项 `systemNotify`，`normalizeObservePrefs` 只认 `source.systemNotify === true`。**权限只能从用户手势发起**：设置页开关的 `onChange` 与「测试通知」按钮调 `requestNotificationPermission()`；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。通知形状：title「任务完成」、body 是会话标题（拿不到标题时「一轮回复已经结束」）、`silent: true`（声音归铃声）、`tag` 为 `dsh-agent-control:<sessionId>`（同一会话替换而不是堆叠）；点击通知聚焦窗口并调用 `uiWorkspace.openSession(sessionId)`。排障抓手 `window.__dshAgentControl.observe.systemNotify = { supported, permission, request, show }`，计数在 `observe.stats().notifications`。`client.js` 内嵌 `MESSAGES` 的 `notify.system.*`（zh / en）与 `locale/notify/{zh,en}.json` 的 `meta.description` 同步描述它。
 
 ## 7. 本地联调与 profile 装/摘（AGENTS.md 第 6、8 节）
 
@@ -222,3 +222,16 @@ dsh plugin --profile <profile 名> remove <占用了同名槽位的插件>
 ```
 
 ⚠️ 移除后**检查磁盘副本是否真的消失**（`node_modules/` 下不该再有它的目录），并且**用一次轻量删除实测确认旧行为已经下线**——只删配置行而文件仍在时，加载器仍可能把它捞起来。别只看 `plugin_manager` 的列表就认定已经摘干净。
+
+
+## 8. 自动审批门控（approve 行）
+
+- 行：`agent-control-approve`（模块 `dsh-agent-control/approve` → `src/approve-plugin.mjs`）。
+- 钩子：`ctx.on('approval/request', handler, { prepend: true })`。**只有 `permissionPresets.current(session) === 'auto-approve'`** 才接管；否则 `next()`。
+- 纯逻辑：`src/approve-gate.mjs`（`normalizeApproveConfig` / `parseEscalationReason` / `evaluateApproval` / `parseJudgeReply` …）。
+- 管道顺序：`denyKeywords` → `allowRules` → `denyRules` → judge（`SAFE` / `RISKY:<cat>`）→ 硬类别（deletion/credential/remote/system/bulk，永远人工）→ neutral 计数学习。
+- fail-safe：judge 超时/失败/不可解析/异常 → `next()`。
+- 数据目录：`$DSH_HOME/agent-control/approval/` → `config.json` / `learning.json` / `audit.log`。`config.json` 热读（每次请求读盘）。
+- 路由（`auth` 用宿主默认 required）：`GET /api/agent-control/approve/status`（同时是 approve 行的探针）、`POST /api/agent-control/approve/config`（只认 `{ enabled: boolean }`，走 `assertTrustedJsonRequest`）。
+- 预设自举：`ensureApprovePreset(ctx)` 经 `profileContext.patchPath` 往 profile `cordis.patch.yml` 追加 `permission` 行的 presets（仅当 patch 里没有 `permission` 行）；`presets` 是整行 config 替换，所以默认两个预设也要重述。已有一块 `permission` 行 → `manual-required`。
+- 客户端：设置节 `settings.section` / id `agent-control-approve` / order 530；探针 `approve/status`。

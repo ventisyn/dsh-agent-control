@@ -30,3 +30,7 @@
       name: dsh-agent-control/notify
     - id: agent-control-cost
       name: dsh-agent-control/cost
+    # 自动审批门控（approve）：在 approval/request 上判定沙箱越界请求（只有会话选了
+    # auto-approve 预设时才接管）。预设由这一行在启动时写进 profile 的 cordis.patch.yml。
+    - id: agent-control-approve
+      name: dsh-agent-control/approve

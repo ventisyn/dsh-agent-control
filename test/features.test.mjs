@@ -28,6 +28,7 @@ const turnRow = await import('../src/turn-plugin.mjs')
 const restartRow = await import('../src/restart-plugin.mjs')
 const notifyRow = await import('../src/notify-plugin.mjs')
 const costRow = await import('../src/cost-plugin.mjs')
+const approveRow = await import('../src/approve-plugin.mjs')
 
 /**
  * 五个组件各自的路由清单（探针 + 原有路由）。
@@ -41,6 +42,7 @@ const ROUTES = {
   restart: [FEATURES.restart.probe, PATHS.restart, PATHS.shutdown],
   notify: [FEATURES.notify.probe],
   cost: [FEATURES.cost.probe],
+  approve: [FEATURES.approve.probe, PATHS.approveConfig],
 }
 
 /** webServer 注册用的键（`kind` 固定是 exact）。 */
@@ -191,7 +193,7 @@ test('只加载 session 子插件：只注册它自己那三条路由，别的�
     ].sort(),
     '三条路由各一条 effect（disposer 交给 ctx.effect）+ 一条认领释放（fiber 卸载时释放）')
   // 别的组件的路由与工具一个都没有：单独装一行不会顺手带出别的东西。
-  for (const routePath of [...ROUTES.turn, ...ROUTES.restart, ...ROUTES.notify, ...ROUTES.cost]) {
+  for (const routePath of [...ROUTES.turn, ...ROUTES.restart, ...ROUTES.notify, ...ROUTES.cost, ...ROUTES.approve]) {
     assert.equal(system.routes.has(keyOf(routePath)), false, `不该有 ${routePath}`)
   }
   assert.deepEqual(system.tools, [])
@@ -283,7 +285,7 @@ test('组件的只读探针：只读、200、`{ ok: true, enabled: true }`，且
 // 2. 主入口（只有一行 agent-control 的旧 profile）
 // ---------------------------------------------------------------------------
 
-test('主入口：五个组件共 11 条路由各一次（含五条探针），工具一次，没有重复注册', (t) => {
+test('主入口：六个组件共 13 条路由各一次（含六条探针），工具一次，没有重复注册', (t) => {
   resetFeatureClaimsForTest()
   const system = makeSystem()
   const home = tempHome(t)
@@ -297,9 +299,10 @@ test('主入口：五个组件共 11 条路由各一次（含五条探针），�
     ...ROUTES.restart,
     ...ROUTES.notify,
     ...ROUTES.cost,
+    ...ROUTES.approve,
   ].map(keyOf).sort()
   assert.deepEqual([...system.routes.keys()].sort(), expected)
-  assert.equal(expected.length, 11)
+  assert.equal(expected.length, 13)
   assert.deepEqual(system.tools.map((definition) => definition.name), ['restart_harness'])
 })
 
@@ -330,6 +333,7 @@ test('主入口 + 五个子插件行（六行都在的真实配置）：每条�
       { options: { name: FEATURES.restart.plugin } },
       { options: { name: FEATURES.notify.plugin } },
       { options: { name: FEATURES.cost.plugin } },
+      { options: { name: FEATURES.approve.plugin } },
     ],
   }
   const env = rowEnv(home, { loader })
@@ -340,6 +344,7 @@ test('主入口 + 五个子插件行（六行都在的真实配置）：每条�
   restartRow.apply(makeRow(system, env).ctx, undefined, env)
   notifyRow.apply(makeRow(system, env).ctx, undefined, env)
   costRow.apply(makeRow(system, env).ctx, undefined, env)
+  approveRow.apply(makeRow(system, env).ctx, undefined, env)
 
   const expected = [
     ...ROUTES.session,
@@ -347,8 +352,9 @@ test('主入口 + 五个子插件行（六行都在的真实配置）：每条�
     ...ROUTES.restart,
     ...ROUTES.notify,
     ...ROUTES.cost,
+    ...ROUTES.approve,
   ].map(keyOf).sort()
-  assert.deepEqual([...system.routes.keys()].sort(), expected, '★ 11 条路由，一条不多一条不少')
+  assert.deepEqual([...system.routes.keys()].sort(), expected, '★ 13 条路由，一条不多一条不少')
   assert.deepEqual(system.tools.map((definition) => definition.name), ['restart_harness'], '★ 工具也只注册一次')
 })
 
@@ -414,8 +420,8 @@ test('主入口：某个组件行存在时让开——那一行被关掉时它�
   for (const routePath of ROUTES.session) {
     assert.equal(system.routes.has(keyOf(routePath)), false, `★ 会话组件由那一行负责，主入口不该代装 ${routePath}`)
   }
-  const expected = [...ROUTES.turn, ...ROUTES.restart, ...ROUTES.notify, ...ROUTES.cost].map(keyOf).sort()
-  assert.deepEqual([...system.routes.keys()].sort(), expected, '其余四个组件照常装上')
+  const expected = [...ROUTES.turn, ...ROUTES.restart, ...ROUTES.notify, ...ROUTES.cost, ...ROUTES.approve].map(keyOf).sort()
+  assert.deepEqual([...system.routes.keys()].sort(), expected, '其余五个组件照常装上')
 })
 
 test('主入口：loader 服务拿不到时按「没有自己那一行」处理（旧行为，不静默丢功能）', (t) => {
@@ -427,7 +433,7 @@ test('主入口：loader 服务拿不到时按「没有自己那一行」处理�
   // 查不到行的信息不该让全部功能消失，重复注册由认领表挡住。
   main.apply(makeRow(system, rowEnv(home)).ctx, { approval: 'ask' }, rowEnv(home))
 
-  assert.equal(system.routes.size, 11)
+  assert.equal(system.routes.size, 13)
 })
 
 // ---------------------------------------------------------------------------
@@ -445,6 +451,7 @@ test('主行不在（本体服务拿不到）⇒ 组件行零注册、零订阅'
     ['restart', restartRow],
     ['notify', notifyRow],
     ['cost', costRow],
+    ['approve', approveRow],
   ]) {
     const env = rowEnv(home, { core: false })   // 主行被关掉：本体服务不存在
     const target = makeRow(system, env)
@@ -479,7 +486,7 @@ test('config.enabled: false ⇒ 那个子插件零注册、零订阅、也不抛
   const system = makeSystem()
   const home = tempHome(t)
 
-  for (const row of [sessionRow, turnRow, restartRow, notifyRow, costRow]) {
+  for (const row of [sessionRow, turnRow, restartRow, notifyRow, costRow, approveRow]) {
     const target = makeRow(system)
     assert.doesNotThrow(() => row.apply(target.ctx, { enabled: false }, rowEnv(home)))
     assert.deepEqual(target.effects, [], `${row.name} 关掉时不该注册任何东西`)
@@ -528,7 +535,7 @@ function parseRows(text) {
   return rows.filter((row) => row.name !== undefined)
 }
 
-test('cordis.patch.yml：六行的 id 唯一、name 能在 package.json 的 exports 里解析', async () => {
+test('cordis.patch.yml：七行的 id 唯一、name 能在 package.json 的 exports 里解析', async () => {
   const root = process.cwd()
   const rows = parseRows(readFileSync(path.join(root, 'cordis.patch.yml'), 'utf8'))
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -540,9 +547,10 @@ test('cordis.patch.yml：六行的 id 唯一、name 能在 package.json 的 expo
     'agent-control-restart',
     'agent-control-notify',
     'agent-control-cost',
-  ], '六行的顺序与 id')
-  assert.equal(new Set(rows.map((row) => row.id)).size, 6, '行 id 必须唯一')
-  assert.equal(new Set(rows.map((row) => row.name)).size, 6, '行 name 必须唯一')
+    'agent-control-approve',
+  ], '七行的顺序与 id')
+  assert.equal(new Set(rows.map((row) => row.id)).size, 7, '行 id 必须唯一')
+  assert.equal(new Set(rows.map((row) => row.name)).size, 7, '行 name 必须唯一')
 
   // 主行不许改名：升级时 profile 里那条同 id 的行会失配（见 AGENTS.md 3.10）。
   assert.equal(rows[0].name, 'dsh-agent-control')
@@ -553,6 +561,7 @@ test('cordis.patch.yml：六行的 id 唯一、name 能在 package.json 的 expo
     'dsh-agent-control/restart',
     'dsh-agent-control/notify',
     'dsh-agent-control/cost',
+    'dsh-agent-control/approve',
   ])
 
   /** 把插件行的模块名解析到本包 exports 里的文件。 */
@@ -575,11 +584,12 @@ test('cordis.patch.yml：六行的 id 唯一、name 能在 package.json 的 expo
   }
 })
 
-test('五个子插件导出的 name 就是 patch 行里的模块名（供 loader 认行）', () => {
+test('六个子插件导出的 name 就是 patch 行里的模块名（供 loader 认行）', () => {
   assert.equal(sessionRow.name, FEATURES.session.plugin)
   assert.equal(turnRow.name, FEATURES.turn.plugin)
   assert.equal(restartRow.name, FEATURES.restart.plugin)
   assert.equal(notifyRow.name, FEATURES.notify.plugin)
   assert.equal(costRow.name, FEATURES.cost.plugin)
+  assert.equal(approveRow.name, FEATURES.approve.plugin)
   assert.equal(main.name, 'dsh-agent-control')
 })

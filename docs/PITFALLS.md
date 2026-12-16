@@ -78,7 +78,7 @@
 
 - 现象：加上「一轮结束弹一条系统通知」之后，代码看着完全正确（`new Notification(title, {...})` 也执行到了），但一条通知都不出现，控制台没有任何报错；`Notification.permission` 永远停在 `default`。
 - 根因：浏览器的通知权限请求**必须发生在用户手势的调用栈里**。完成边沿是订阅回调（`uiSession.sessionStatus` 的快照变化），从那里调 `Notification.requestPermission()` 会被浏览器静默忽略——promise 以 `default` 结束，既不报错也不弹授权框。于是「每次完成顺手申请一次」的写法永远等不到授权。
-- 结论：**权限请求只放在用户真的点得到的两个地方**——设置页「系统通知」复选框的 `onChange` 与「测试通知」按钮；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。开关默认 `false`，没勾选就什么都不做。三条配套细节：
+- 结论：**权限请求只放在用户真的点得到的两个地方**——设置页「系统通知」开关的 `onChange` 与「测试通知」按钮；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。开关默认 `false`，没打开就什么都不做。三条配套细节：
   - `silent: true`：否则同一次完成会「铃声 + 通知提示音」响两下，声音只归铃声。
   - `tag` 按会话固定（`dsh-agent-control:<sessionId>`）：没有 tag 时同一个会话连续完成会在通知中心堆一串，有 tag 则是替换。
   - 拿不到 `Notification` 构造函数（`supported: false`）时如实显示「这个环境不支持系统通知」；用户拒绝授权时显示「已被浏览器阻止」，且不要每次完成再试一次——**降级方向是安静，不是假装弹过**。

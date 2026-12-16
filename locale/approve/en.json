@@ -1,0 +1,5 @@
+{
+  "meta": {
+    "description": "Auto-approval gate: with the auto-approve preset selected, sandbox escalation requests are judged first — recoverable ones are allowed, hard risks still go to a human; confirmed operations are learned."
+  }
+}

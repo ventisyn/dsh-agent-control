@@ -22,6 +22,7 @@
  * 失败语义（全项目最重要的一条）：任何异常都收敛成「明确拒绝 + 说清原因」，
  * 绝不因为报错而假装删除成功，也绝不把内部故障说成「任务正在运行」。
  */
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -37,6 +38,15 @@ import {
   sessionDirNames,
   toControlError,
 } from './shared.mjs'
+import {
+  APPROVE_PRESET,
+  JUDGE_SYSTEM_PROMPT,
+  buildJudgePrompt,
+  evaluateApproval,
+  normalizeApproveConfig,
+  normalizeLearningState,
+  parseJudgeReply,
+} from './approve-gate.mjs'
 import { assertRestartReason } from './restart.mjs'
 import { DEFAULT_STOP_TIMEOUT_MS, deleteSession, listSessions } from './session-delete.mjs'
 import { deleteTurn, deletedTurns } from './turn-delete.mjs'
@@ -950,5 +960,301 @@ function safeCall(fn) {
     return fn()
   } catch {
     return undefined
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// 自动审批门控（approve）
+// ---------------------------------------------------------------------------
+
+/**
+ * 自动审批门控的数据目录：`$DSH_HOME/agent-control/approval`。
+ *
+ * 三个文件：`config.json`（规则，可热改）、`learning.json`（确认计数与样本）、`audit.log`（流水）。
+ */
+export function approvalDir() {
+  const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() !== ''
+    ? process.env.DSH_HOME
+    : path.join(os.homedir(), '.dsh')
+  return path.join(home, 'agent-control', 'approval')
+}
+
+/** 读一个 JSON 文件；不存在或坏了都当「没有」（调用方给默认值）。 */
+function readJsonFile(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+/** 写一个 JSON 文件；写不了（只读、权限）就返回 false，绝不抛。 */
+function writeJsonFile(file, value) {
+  try {
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify(value, null, 2))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 判定模型的路由：配置里钉死的 `provider/model` → 会话默认模型 → deepseek-flash 兜底。
+ *
+ * @param {any} ctx - cordis 上下文。
+ * @param {any} config - normalizeApproveConfig 的结果。
+ * @returns {{ provider: string, model: string, source: string }} 路由与来源。
+ */
+export function resolveJudgeRoute(ctx, config) {
+  const pinned = typeof config?.judgeModel === 'string' ? config.judgeModel.trim() : ''
+  if (pinned.includes('/')) {
+    const index = pinned.indexOf('/')
+    const provider = pinned.slice(0, index).trim()
+    const model = pinned.slice(index + 1).trim()
+    if (provider !== '' && model !== '') return { provider, model, source: 'config.json' }
+  }
+  const selection = safeCall(() => ctx?.get?.('agentDefaultModel')?.currentSelection?.())
+  if (selection !== undefined && selection !== null
+    && typeof selection.provider === 'string' && selection.provider !== ''
+    && typeof selection.model === 'string' && selection.model !== '') {
+    return { provider: selection.provider, model: selection.model, source: 'session-default' }
+  }
+  return { provider: 'deepseek-official', model: 'deepseek-flash', source: 'fallback' }
+}
+
+/**
+ * 调一次判定模型：流式收文本，解析出 SAFE / RISKY:<类别>。
+ *
+ * 失败一律返回 undefined（调用方按「判定失败 → 转人工」处理），绝不抛。
+ *
+ * @param {any} ctx - cordis 上下文。
+ * @param {{ toolName: string, mode: string, justification: string }} payload - 本次事件。
+ * @param {any} config - normalizeApproveConfig 的结果。
+ * @returns {Promise<{ verdict: 'safe' | 'risky', category: string } | undefined>} 判定结果。
+ */
+async function callJudgeModel(ctx, payload, config) {
+  const llm = safeCall(() => ctx?.get?.('llm'))
+  if (llm === undefined || llm === null || typeof llm.stream !== 'function') return undefined
+  const route = resolveJudgeRoute(ctx, config)
+  const timeoutMs = Number.isFinite(config?.judgeTimeoutMs) ? config.judgeTimeoutMs : 8000
+  const maxTokens = Number.isFinite(config?.judgeMaxTokens) ? config.judgeMaxTokens : 200
+  let text = ''
+  try {
+    for await (const chunk of llm.stream({
+      provider: route.provider,
+      model: route.model,
+      system: JUDGE_SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: [{ type: 'text', text: buildJudgePrompt(payload) }] }],
+      temperature: 0,
+      reasoningEffort: 'off',
+      maxTokens,
+      signal: AbortSignal.timeout(timeoutMs),
+    })) {
+      if (chunk?.type === 'text-delta' || chunk?.type === 'reasoning-delta') text += chunk.text ?? ''
+      else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) return undefined
+    }
+  } catch {
+    return undefined
+  }
+  return parseJudgeReply(text)
+}
+
+/**
+ * 建审批门控的运行时：读写配置 / 学习状态、写审计流水、调判定模型。
+ *
+ * @param {any} ctx - cordis 上下文。
+ * @param {{ judge?: Function, dshHome?: string }} [host] - 离线测试注入。
+ * @returns {any} 运行时对象。
+ */
+export function createApproveRuntime(ctx, host = {}) {
+  const dir = typeof host?.dshHome === 'string' && host.dshHome !== ''
+    ? path.join(host.dshHome, 'agent-control', 'approval')
+    : approvalDir()
+  const configFile = path.join(dir, 'config.json')
+  const stateFile = path.join(dir, 'learning.json')
+  const auditFile = path.join(dir, 'audit.log')
+  const runtime = {
+    dir,
+    config() {
+      return normalizeApproveConfig(readJsonFile(configFile))
+    },
+    saveConfig(config) {
+      return writeJsonFile(configFile, config)
+    },
+    state() {
+      return normalizeLearningState(readJsonFile(stateFile))
+    },
+    saveState(state) {
+      return writeJsonFile(stateFile, state)
+    },
+    audit(line) {
+      try {
+        mkdirSync(dir, { recursive: true })
+        appendFileSync(auditFile, `${new Date().toISOString()} ${line}\n`)
+      } catch {
+        // 流水写不了不影响裁决（fail-safe 的方向是「转人工」，不是「放行」）。
+      }
+    },
+    judge(payload, config) {
+      if (typeof host?.judge === 'function') return host.judge(payload, config)
+      return callJudgeModel(ctx, payload, config)
+    },
+  }
+  return runtime
+}
+
+/** GET /api/agent-control/approve/status：组件探针 + 审批门控的当前状态。 */
+async function handleApproveStatus(ctx, runtime) {
+  const config = runtime.config()
+  const route = resolveJudgeRoute(ctx, config)
+  const presetNames = safeCall(() => ctx.get?.('permissionPresets')?.names)
+  const presetReady = Array.isArray(presetNames) ? presetNames.includes(APPROVE_PRESET) : null
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      enabled: true,
+      gate: {
+        enabled: config.enabled === true,
+        learning: config.learning === true,
+        confirmThreshold: config.confirmThreshold,
+        judge: { provider: route.provider, model: route.model, source: route.source },
+        allowRules: config.allowRules.length,
+        denyRules: config.denyRules.length,
+        denyKeywords: config.denyKeywords.length,
+      },
+      presetReady,
+    },
+  }
+}
+
+/** POST /api/agent-control/approve/config：界面上的「自动审批」总开关（只认 enabled）。 */
+async function handleApproveConfig(ctx, runtime, payload, req) {
+  assertTrustedJsonRequest(ctx, req, ERROR_CODES.requestDenied)
+  if (payload === null || typeof payload !== 'object' || typeof payload.enabled !== 'boolean') {
+    throw new ControlError(ERROR_CODES.invalidRequest, '请求体需要一个布尔字段 enabled')
+  }
+  const config = runtime.config()
+  config.enabled = payload.enabled
+  const saved = runtime.saveConfig(config)
+  runtime.audit(`CONFIG  enabled=${config.enabled} saved=${saved}`)
+  return { status: 200, body: { ok: true, gate: { enabled: config.enabled } } }
+}
+
+/**
+ * `approval/request` 的接管：只有 `auto-approve` 预设的会话才进管道，其余一律 `next()`。
+ */
+async function handleApprovalRequest(ctx, runtime, req, next) {
+  try {
+    const config = runtime.config()
+    if (config.enabled !== true) return next()
+    const session = req?.agent?.session
+    if (session === undefined || session === null) return next()
+    let preset
+    try {
+      preset = safeCall(() => ctx.get?.('permissionPresets')?.current?.(session))
+    } catch {
+      preset = undefined
+    }
+    if (preset !== APPROVE_PRESET) return next()
+    if (req.signal?.aborted === true) return next()
+    const state = runtime.state()
+    const result = await evaluateApproval({
+      toolName: req.toolName,
+      reason: req.reason,
+      config,
+      state,
+      judge: (payload) => runtime.judge(payload, config),
+      next: () => next(),
+      persistState: () => runtime.saveState(state),
+      persistConfig: () => runtime.saveConfig(config),
+      audit: (line) => runtime.audit(line),
+    })
+    return result.outcome
+  } catch (error) {
+    ctx.logger?.warn?.(`${PLUGIN_NAME}: 审批门控出错，回退人工：${error instanceof Error ? error.message : String(error)}`)
+    return next()
+  }
+}
+
+/**
+ * 自动审批预设的自举：profile 的 `cordis.patch.yml` 里没有 `auto-approve` 时，把
+ * `permission` 行的 presets 表补上（整行 config 覆盖，所以默认的两个预设也要重述）。
+ *
+ * 只在「patch 里根本没有 permission 行」时动手；已经有一块就返回 manual-required，
+ * 不去改用户的 YAML（文本合并容易把注释或别的东西写坏）。
+ *
+ * @param {any} ctx - cordis 上下文。
+ * @returns {{ status: 'present' | 'written' | 'manual-required' | 'unavailable', patchPath?: string }} 结果。
+ */
+export function ensureApprovePreset(ctx) {
+  const context = safeCall(() => ctx.get?.('profileContext')) ?? ctx.profileContext
+  const patchPath = typeof context?.patchPath === 'string' ? context.patchPath : ''
+  if (patchPath === '' || !existsSync(patchPath)) return { status: 'unavailable', patchPath }
+  let text = ''
+  try {
+    text = readFileSync(patchPath, 'utf8')
+  } catch {
+    return { status: 'unavailable', patchPath }
+  }
+  if (text.includes(APPROVE_PRESET)) return { status: 'present', patchPath }
+  if (/^\s*- id:\s*permission\s*$/m.test(text)) return { status: 'manual-required', patchPath }
+  const block = [
+    '',
+    '# ── 自动审批预设（dsh-agent-control 挂载时补上；改完重启生效）──────────',
+    '- id: permission',
+    "  name: '@deepseek-ai/dsh-permission-presets'",
+    '  config:',
+    '    presets:',
+    '      workspace-write:',
+    '        sandbox: workspace-write',
+    '        approval: ask',
+    '        name: workspace-write',
+    '        description: "在工作区与允许的临时目录内写入；更大的范围要走审批。"',
+    '      danger-full-access:',
+    '        sandbox: danger-full-access',
+    '        approval: never',
+    '        name: danger-full-access',
+    '        description: "完全文件访问，不弹审批。"',
+    '      auto-approve:',
+    '        sandbox: workspace-write',
+    '        approval: ask',
+    '        name: 自动审批',
+    '        description: "越界申请先由判定模型评估：可回补的自动放行，硬风险仍转人工。"',
+    '',
+  ].join('\n')
+  try {
+    writeFileSync(patchPath, text.endsWith('\n') ? text + block : text + '\n' + block)
+  } catch {
+    return { status: 'unavailable', patchPath }
+  }
+  return { status: 'written', patchPath }
+}
+
+/**
+ * 装「自动审批门控」组件（approve）：approval/request 钩子 + 状态探针 + 开关路由 + 预设自举。
+ *
+ * @param {any} ctx - cordis 上下文。
+ * @param {{ judge?: Function, dshHome?: string }} [host] - 离线测试注入（判定模型 / 数据目录）。
+ * @returns {void}
+ */
+export function applyApproveFeature(ctx, host) {
+  if (!coreServiceOf(ctx)) return refuseWithoutCore(ctx, 'approve')
+  if (!claimFeature(ctx, 'approve')) return
+  const runtime = createApproveRuntime(ctx, host)
+  registerRoute(ctx, 'GET', FEATURES.approve.probe, (innerCtx) => handleApproveStatus(innerCtx, runtime))
+  registerRoute(ctx, 'POST', PATHS.approveConfig, (innerCtx, payload, _url, req) => handleApproveConfig(innerCtx, runtime, payload, req))
+  ctx.on('approval/request', (req, next) => handleApprovalRequest(ctx, runtime, req, next), { prepend: true })
+  try {
+    const preset = ensureApprovePreset(ctx)
+    if (preset.status === 'written') {
+      ctx.logger?.info?.(`${PLUGIN_NAME}: 已把 auto-approve 预设写进 profile 的 cordis.patch.yml，重启后生效`)
+    } else if (preset.status === 'manual-required') {
+      ctx.logger?.warn?.(`${PLUGIN_NAME}: profile 的 cordis.patch.yml 里已有一块 permission 配置，自动审批预设未写入；请手动把 auto-approve 加进它的 presets`)
+    }
+  } catch {
+    // 预设自举失败只影响「自动审批」这条路，不影响别的东西；用户仍可手动配置。
   }
 }

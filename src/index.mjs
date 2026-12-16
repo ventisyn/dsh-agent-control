@@ -22,6 +22,7 @@
 import { PLUGIN_NAME, sessionDirNames } from './shared.mjs'
 import { listSessions } from './session-delete.mjs'
 import {
+  applyApproveFeature,
   applyCostFeature,
   applyNotifyFeature,
   applyRestartFeature,
@@ -82,6 +83,8 @@ export function apply(ctx, config, host) {
   // 两个独立开关：只装其中一行时，另一件事的功能就不出现。
   if (!hasOwnRow(ctx, 'notify')) applyNotifyFeature(ctx, host)
   if (!hasOwnRow(ctx, 'cost')) applyCostFeature(ctx, host)
+  // 自动审批门控（approve）：approval/request 钩子 + 状态探针 + 预设自举。
+  if (!hasOwnRow(ctx, 'approve')) applyApproveFeature(ctx, host)
   // 重启的接线要用插件行的 `config`（审批策略由它决定），所以把 config 一起交给它。
   // `fallbackConfig`：热重启那一行的 `approval` 没写时回退到主行的配置——用户升级前那份配置
   // 就写在主行上，拆行之后不能静默失效（见 restart-tool.mjs 的 resolveApprovalMode）。

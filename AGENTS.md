@@ -22,17 +22,17 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `src/host-wiring.mjs` | 五个组件的接线（路由、错误映射、依赖探测）、组件认领表、行归属判定 |
+| `src/host-wiring.mjs` | 六个组件的接线（路由、错误映射、依赖探测）、组件认领表、行归属判定 |
 | `src/index.mjs` | core 行入口：客户端 bundle 交付、启动清理、按行构建组件 |
-| `src/{session,turn,restart,notify,cost}-plugin.mjs` | 五个组件行的入口，可单独加载 |
+| `src/{session,turn,restart,notify,cost,approve}-plugin.mjs` | 六个组件行的入口，可单独加载 |
 | `src/session-delete.mjs` / `turn-delete.mjs` | 业务纯逻辑，不 import cordis，可离线单测 |
 | `src/restart*.mjs` | `restart` 纯逻辑 / `restart-helper` 辅助进程 / `restart-tool` 接线与护栏 |
 | `src/shared.mjs` | host 与 client 共用常量与纯工具（路由、错误码、id 校验、轮次括号） |
 | `client.js` | 浏览器端 bundle（`window.__ModuleLoader__.load`） |
 | `test/*.test.mjs` | 离线测试；另有 `log-inspect.mjs` 取证、`v4-load-check.mjs` 真实加载校验、`fake-session.mjs` 假内核 |
-| `cordis.patch.yml` | bundle patch：六行结构（主行 + 五个组件行，见 3.10） |
-| `locale/` | 插件列表里六行的说明文字（`meta.description`），按行分目录存放 |
-| `package.json` | `version` 是版本号唯一真源；`exports` 暴露 `./client` 与五个组件子路径 |
+| `cordis.patch.yml` | bundle patch：七行结构（主行 + 六个组件行，见 3.10） |
+| `locale/` | 插件列表里七行的说明文字（`meta.description`），按行分目录存放 |
+| `package.json` | `version` 是版本号唯一真源；`exports` 暴露 `./client` 与六个组件子路径 |
 | `docs/` | 契约（CONTRACT）、坑（PITFALLS）、发布（RELEASING）、每次实测（VERIFY-<版本>） |
 | `GLOSSARY.md` / `docs/adr/` | 术语与决策记录 |
 
@@ -47,6 +47,7 @@
 | 任务完成铃声（`notify` 行） | `0.2.2-rc.1-v1.4.0` |
 | 任务完成的系统通知（`notify` 行里的子开关） | `0.2.2-rc.1-v1.5.0` |
 | 每轮花费（`cost` 行） | `0.2.2-rc.1-v1.4.0` |
+| 自动审批门控（`approve` 行） | `0.3.0-rc.3-v1.7.0` |
 | `DELETE_FAILED` 的真实渲染 | 未验证，见 `docs/VERIFY-*` 的「仍然未验证」 |
 
 ## 3. 关键机制与契约要点
@@ -162,20 +163,20 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 - 关闭实例不等空闲，但尽力 flush（每个活动会话最多等 500 ms）。响应顺序是硬要求：先发 202，再用 `deferExit` 退出，反过来的话 202 会被 `closeAllConnections()` 掐断。幂等，退出窗口内第二次得到 409。
 - 状态机、续作投递、限频账本、DSHL 细节：[docs/CONTRACT.md](docs/CONTRACT.md) 第 5 节。
 
-### 3.10 组件级开关（六行结构）
+### 3.10 组件级开关（七行结构）
 
-插件列表里本插件下有六行：core（`agent-control`）加五个组件行（`agent-control-session` / `-turn` / `-restart` / `-notify` / `-cost`）。右侧开关调用宿主的 `pluginManager/setPluginEnabled(entryId, enabled)`，宿主把那一行标成 `disabled` 写进 profile 的 patch，重启实例后生效。
+插件列表里本插件下有七行：core（`agent-control`）加六个组件行（`agent-control-session` / `-turn` / `-restart` / `-notify` / `-cost` / `-approve`）。右侧开关调用宿主的 `pluginManager/setPluginEnabled(entryId, enabled)`，宿主把那一行标成 `disabled` 写进 profile 的 patch，重启实例后生效。
 
-- 开关是**两级**的：主行是总闸，五个组件行是分闸。主行 `provide` 出本体服务 `agentControlCore`，组件行 `inject` 它——主行被关掉时服务不存在，组件行的 fiber 停在 `pending`，一个路由都不会注册；宿主自己的 inventory 把 pending 如实报给界面，不会显示成运行中。
+- 开关是**两级**的：主行是总闸，六个组件行是分闸。主行 `provide` 出本体服务 `agentControlCore`，组件行 `inject` 它——主行被关掉时服务不存在，组件行的 fiber 停在 `pending`，一个路由都不会注册；宿主自己的 inventory 把 pending 如实报给界面，不会显示成运行中。
 - 为什么用服务依赖而不是进程内的布尔标志：loader 用 `Promise.all` 并发创建各行，谁先 `apply` 没有保证，靠顺序的写法会随机失败。服务依赖是 cordis 与官方插件的标准做法。
 - 代价：组件行**不能再单独加载**（依赖是硬的）。旧配置（只有主行）不受影响，那条路是主行代装。
 - 被禁用的行，loader 不调用它的 `apply`。所以关掉一个组件 = 那段接线从未执行，而不是装上了再关。
 - 谁负责注册：行树里有 `dsh-agent-control/<组件>` 这一行，就由那一行负责；没有那一行，由主入口代装。
-- 五个组件的接线只有一份实现：`src/host-wiring.mjs` 的 `applySessionFeature` / `applyTurnFeature` / `applyRestartFeature` / `applyNotifyFeature` / `applyCostFeature`。进程内的认领表挡住重复注册，认领随 `ctx.effect` 清理释放。
+- 六个组件的接线只有一份实现：`src/host-wiring.mjs` 的 `applySessionFeature` / `applyTurnFeature` / `applyRestartFeature` / `applyNotifyFeature` / `applyCostFeature` / `applyApproveFeature`。进程内的认领表挡住重复注册，认领随 `ctx.effect` 清理释放。
 - 客户端先探测、后注册：槽位一旦注册不能在运行中卸载，探不到就不注册对应槽位——宁可少一个按钮，也不留一个点了报错的按钮。
 - `approval` 按「自己那一行 > 回退 > 主行」取一份，不要合并几份，否则主行的旧值会盖掉子行的选择。`config.enabled: false` 也能关一个组件，只有明确的 `false` 才算关。
 - 别改主行的 id / name：宿主开关按 id 往 profile 的 patch 里写覆盖行，改名会让升级后的旧行失配。
-- 每行在插件列表里的说明文字取自 `meta.description`：主行在 `locale/<语言>.json`，五个组件行在 `locale/<组件>/<语言>.json`，由 `package.json` 的 `exports` 暴露。子路径那五行永远不读 package.json，没有 locale 文件就是空白；`files` 里必须带 `locale`。
+- 每行在插件列表里的说明文字取自 `meta.description`：主行在 `locale/<语言>.json`，六个组件行在 `locale/<组件>/<语言>.json`，由 `package.json` 的 `exports` 暴露。子路径那六行永远不读 package.json，没有 locale 文件就是空白；`files` 里必须带 `locale`。
 - 实现细节与测试钩子：[docs/CONTRACT.md](docs/CONTRACT.md) 第 6 节。
 
 ### 3.11 任务完成提醒（notify 行）
@@ -203,6 +204,26 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 - **金额是估算，不是账单**：多路由的一轮按第一个路由估算；官方价格会变，内置表只是默认值。README 与界面文案都必须这么写。
 - **客户端两个槽位**：`conversation.chat.turnTail` 的第二个条目（花费徽章，order 100）与 `settings.section` 的「每轮花费」一节（order 520）。两者都在探到 cost 行可用之后才注册。
 - 关掉这一行 = 不注册徽章与这一节；铃声、系统通知与「任务完成提醒」那一节照常。
+
+### 3.13 自动审批门控（approve 行）
+
+`agent-control-approve` 行挂在 DSH 的 `approval/request` 瀑布最前面（`ctx.on(..., { prepend: true })`）：
+**只有会话当前权限预设是 `auto-approve`** 时才接管，其余一律 `next()`。纯逻辑在 `src/approve-gate.mjs`（可离线测），
+接线是 host-wiring 的 `applyApproveFeature`，行入口 `src/approve-plugin.mjs`。
+
+- 管道：`denyKeywords` → `allowRules` → `denyRules` → 判定模型（`SAFE` / `RISKY:<类别>`）→ 硬类别 → 学习（`neutral` 计数）。
+- 硬类别 `deletion` / `credential` / `remote` / `system` / `bulk` **永远转人工**，不计数、不学习。
+- fail-safe：判定超时 / 失败 / 输出解析不了 / 任何异常 → `next()` 交还人工。
+- 学习：人工批准 `neutral` 每次计数 +1；到 `confirmThreshold`（默认 3）且理由指纹一致 → 自动放行并沉淀 `allowRules`；
+  被拒 → 加 `denyRules`（带指纹，命中即在判定之前转人工）。
+- 数据在 `$DSH_HOME/agent-control/approval/`：`config.json`（规则，每次请求读盘 = 热改）/ `learning.json` / `audit.log`。
+- 判定模型：`config.json` 的 `judgeModel`（`provider/model` 钉死；空 = 跟随 `agentDefaultModel.currentSelection()`；
+  再兜底 `deepseek-official/deepseek-flash`），走 `ctx.llm.stream`，`AbortSignal.timeout(judgeTimeoutMs)`。
+- 预设自举：`ensureApprovePreset(ctx)` 用 `profileContext.patchPath`；patch 里**没有** `permission` 行才追加 presets 块
+  （含默认的两个预设，因为 `config` 是整行替换）。已经有一块 `permission` 行 → `manual-required`，不碰。写完要重启才生效。
+- 路由：`GET /api/agent-control/approve/status`（探针 + 状态摘要）、`POST /api/agent-control/approve/config`（只认 `{ enabled: boolean }`，
+  走 `assertTrustedJsonRequest` 同一道可信校验）。
+- 设置页「自动审批」一节：`settings.section`、id `agent-control-approve`、order 530；读 approve/status，开关走 approve/config。
 
 ## 4. 工作约束（红线）
 
@@ -270,14 +291,14 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 ## 6. 测试与验收
 
 ```sh
-npm test                                                          # node --check + 339 项离线测试
+npm test                                                          # node --check + 362 项离线测试
 npm run log:inspect -- <会话 id>                                   # 只读诊断器（3.6）
 node test/v4-load-check.mjs <DSH 的 node_modules/.pnpm> <会话 id>   # 真实加载校验器复核（不进 npm test）
 ```
 
 离线测试不碰真实 profile：会话删除的文件操作全在 `os.tmpdir()` 的临时目录，热重启与关闭实例的测试注入假 spawn/appExit。
 
-⚠️ 受限沙箱里 `node --test` 要为每个测试文件 spawn 子进程并走管道，会报 `Error: spawn EPERM`、八个文件全 ✖。那是沙箱边界，不是测试失败。改为逐个直跑：`restart` 54、`restart-helper` 22、`host` 85、`client` 90、`features` 18、`locale` 5、`turn-delete` 25、`session-delete` 40，合计 339 项（`node test/<文件>.test.mjs`）。改了 `test/` 就同步改这里与 README 的「开发」一节。
+⚠️ 受限沙箱里 `node --test` 要为每个测试文件 spawn 子进程并走管道，会报 `Error: spawn EPERM`、八个文件全 ✖。那是沙箱边界，不是测试失败。改为逐个直跑：`restart` 54、`restart-helper` 22、`host` 85、`client` 93、`features` 18、`locale` 5、`turn-delete` 25、`session-delete` 40、`approve` 20，合计 362 项（`node test/<文件>.test.mjs`）。改了 `test/` 就同步改这里与 README 的「开发」一节。
 
 只通过语法检查不算完成。改完按顺序实测：
 

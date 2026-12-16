@@ -40,6 +40,7 @@
     // 提醒与花费是两个**独立开关**的行：铃声 / 系统通知归 notify、金额归 cost，各自一条只读探针。
     notify: '/api/agent-control/notify/status',
     cost: '/api/agent-control/cost/status',
+    approve: '/api/agent-control/approve/status',
   }
   /**
    * 探测的超时上限。
@@ -250,9 +251,24 @@
   const COST_CLASS = 'dsh-agent-control-cost'
   const OBSERVE_CONTROL_CLASS = 'dsh-agent-control-observe-control'
   const OBSERVE_VALUE_CLASS = 'dsh-agent-control-observe-value'
+  /** 控件旁边的辅助文案（系统通知的权限状态）：tertiary 12/18，与开关分开。 */
+  const OBSERVE_HINT_CLASS = 'dsh-agent-control-observe-hint'
   const OBSERVE_SELECT_CLASS = 'dsh-agent-control-observe-select'
   const OBSERVE_PRICING_CLASS = 'dsh-agent-control-observe-pricing'
   const OBSERVE_TEXTAREA_CLASS = 'dsh-agent-control-observe-textarea'
+  /**
+   * 开关与音量滑块。
+   *
+   * 开关的结构与外观都照官方 `Switch` 原语：`button[type=button][role=switch][aria-checked]`
+   * 里面一个 span 滑块，36×20 / 999px 圆角 / 2px 内边距 / `--dsw-alias-border-l3` 轨道一律抄
+   * `_switch_1ik0f_5` 与 `_thumb_1ik0f_33` 的规则；拿不到原语时由本文件的兜底按钮渲染同样的结构。
+   * 音量滑块官方没有对应控件，按官方 token 自绘轨道与圆形 thumb（不再用 accent-color 的浏览器彩色）。
+   */
+  const SWITCH_CLASS = 'dsh-agent-control-switch'
+  const SWITCH_THUMB_CLASS = 'dsh-agent-control-switch-thumb'
+  const OBSERVE_RANGE_CLASS = 'dsh-agent-control-observe-range'
+  /** 已填充段的比例，由 React 以行内自定义属性写进滑块。 */
+  const RANGE_FILL_VAR = '--dsh-agent-control-range-fill'
 
   /** 模块级设置快照：第一次读时从 localStorage 解析，之后靠 `saveObservePrefs` 更新。 */
   let observePrefsCache
@@ -930,33 +946,23 @@
     turnCost: 'agent-control-turn-cost',
     notifySection: 'agent-control-notify',
     costSection: 'agent-control-cost',
+    approveSection: 'agent-control-approve',
   }
 
   /**
-   * 菜单项兜底样式（仅在原生 `MenuItemButton` 拿不到时使用）。
+   * 菜单项兜底用的类（仅在原生 `MenuItemButton` 拿不到时使用）。
    *
-   * 度量抄自原语库 `Menu.module.css` 的 `.item` / `.danger`：最小高度 34、内边距 6×8、
-   * 13px/20px 字、间距 6、圆角 `--dsw-radius-md`、危险色 `--dsw-alias-state-error-primary`。
+   * 度量逐条抄自原语库 `Menu.module.css`：`.item`（最小高度 34、内边距 6×8、13px/20px 字、
+   * 间距 6、圆角 `--dsw-radius-md`、`.itemLabel` 省略号）、`.itemIcon`（14×14，色
+   * `--dsw-alias-menu-icon`）与 `.danger`（文字与图标都换成 `--dsw-alias-state-error-primary`，
+   * 悬停底用 `--dsw-alias-interactive-bg-hover-danger`）。悬停 / 聚焦是伪类，内联样式表达不了，
+   * 所以走注入的样式表（见 `ensureStyles`）。
    * 正常路径不会用到它——原生行才是「与其它按钮同尺寸」的保证。
    */
-  const MENU_ITEM_FALLBACK_STYLE = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    boxSizing: 'border-box',
-    width: '100%',
-    minHeight: 34,
-    padding: '6px 8px',
-    border: 'none',
-    borderRadius: 'var(--dsw-radius-md, 8px)',
-    background: 'transparent',
-    color: 'var(--dsw-alias-state-error-primary, #e5484d)',
-    font: 'inherit',
-    fontSize: 13,
-    lineHeight: '20px',
-    textAlign: 'left',
-    cursor: 'pointer',
-  }
+  const MENU_ITEM_CLASS = 'dsh-agent-control-menu-item'
+  const MENU_ITEM_ICON_CLASS = 'dsh-agent-control-menu-item-icon'
+  const MENU_ITEM_LABEL_CLASS = 'dsh-agent-control-menu-item-label'
+  const MENU_ITEM_DANGER_CLASS = 'dsh-agent-control-menu-item-danger'
 
   /**
    * 回复操作条里的图标按钮样式。
@@ -1003,16 +1009,34 @@
   const INFO_TITLE_CLASS = 'dsh-agent-control-modal-title'
   const INFO_BODY_CLASS = 'dsh-agent-control-modal-body'
   const INFO_FOOTER_CLASS = 'dsh-agent-control-modal-footer'
+  /**
+   * 下拉箭头。
+   *
+   * 逐字抄官方 `ModelsSection.module.css` 的 `.selectInput`：同一张 12px 的 chevron
+   * （描边 `#81858C`，定位 `right 12px center`）。只把 SVG 里的引号写成 `%22`，
+   * 这样整条规则仍是普通单引号字符串，不掺模板字符串。
+   */
+  const SELECT_CHEVRON_URL = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22'
+    + ' width=%2212%22 height=%2212%22 viewBox=%220 0 12 12%22 fill=%22none%22%3E%3Cpath'
+    + ' d=%22M3 4.5L6 7.5L9 4.5%22 stroke=%22%2381858C%22 stroke-width=%221.5%22'
+    + ' stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E'
+
   const STYLE_CSS = [
     `.${ACTION_CLASS}{display:inline-flex;align-items:center;justify-content:center;flex:none;`
       + 'box-sizing:border-box;width:calc(28px + var(--dsh-content-font-delta,0px));'
       + 'height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;'
       + 'border-radius:var(--dsw-radius-sm);background:transparent;'
       + 'color:var(--dsw-alias-label-tertiary);cursor:pointer}',
-    `.${ACTION_CLASS} svg{width:calc(17px + var(--dsh-content-font-delta,0px));`
+    // 图标常态 15px；只有「本轮最后一刻」的 actions 行（`[data-clock=end]`）才是 17px，
+    // 照 MessageIconActions.module.css 的 `.action svg` 与 `.actions[data-clock=end] .action svg`。
+    `.${ACTION_CLASS} svg{width:calc(15px + var(--dsh-content-font-delta,0px));`
+      + 'height:calc(15px + var(--dsh-content-font-delta,0px))}',
+    `[data-clock=end] .${ACTION_CLASS} svg{width:calc(17px + var(--dsh-content-font-delta,0px));`
       + 'height:calc(17px + var(--dsh-content-font-delta,0px))}',
-    `.${ACTION_CLASS}:hover{background:var(--dsw-alias-interactive-bg-hover);`
-      + 'color:var(--dsw-alias-label-secondary)}',
+    // 官方悬停只在真有指针的设备上生效（`@media (hover:hover)`），触屏上不留悬停色。
+    '@media (hover:hover){'
+      + `.${ACTION_CLASS}:hover{background:var(--dsw-alias-interactive-bg-hover);`
+      + 'color:var(--dsw-alias-label-secondary)}}',
     `.${ACTION_CLASS}:focus-visible{outline:1.5px solid var(--dsw-focus-ring-color,`
       + 'var(--dsw-alias-state-business-primary));outline-offset:1px}',
     `.${ACTION_CLASS}[data-unavailable]{cursor:default;opacity:.4}`,
@@ -1025,16 +1049,24 @@
     // 只用 --dsw-alias-* / --dsw-radius-* / --dsw-focus-ring-* token，明暗两套主题自动成立。
     // ---------------------------------------------------------------------
     `.${SECTION_CLASS}{display:flex;flex-direction:column;gap:12px;max-width:760px;`
-      + 'color:var(--dsw-alias-label-primary)}',
+      + 'margin-bottom:8px;color:var(--dsw-alias-label-primary)}',
     // 逐字对齐原生 PluginsSettingsSection.module.css 的 .heading / .intro（连行高都不另设）。
     `.${HEADING_CLASS}{margin:0;font-size:18px;font-weight:600}`,
     `.${INTRO_CLASS}{margin:0;font-size:13px;color:var(--dsw-alias-label-tertiary)}`,
-    `.${ROW_CLASS}{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;`
-      + 'padding:16px 0;border-bottom:.5px solid var(--dsw-alias-border-l2)}',
-    `.${ROW_MAIN_CLASS}{display:flex;flex-direction:column;gap:4px;min-width:0}`,
-    `.${ROW_TITLE_CLASS}{font-size:14px;line-height:20px}`,
-    `.${ROW_DESC_CLASS}{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);`
-      + 'overflow-wrap:anywhere}',
+    // 逐条抄 PreferenceRow.module.css 的 .row / .rowText / .title / .desc：行本身只有 8px 间距，
+    // 靠 rowText 的 flex:1 把控件推到右边；标题是 14/22 且**不加粗**（400），描述用 tertiary。
+    // 每行都留着 border-bottom（官方就是这样），不靠 :last-child 抹掉最后一条。
+    `.${ROW_CLASS}{display:flex;align-items:center;gap:8px;padding:16px 0;`
+      + 'border-bottom:.5px solid var(--dsw-alias-border-l2)}',
+    `.${ROW_MAIN_CLASS}{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;`
+      + 'padding-right:48px}',
+    // 窄窗口下官方把 48px 收成 16px（只在非 Windows 标题栏、非 macOS 的环境）。
+    '@media (width<=767px){html:not([data-windows-titlebar]):not([data-platform=darwin]) '
+      + `.${ROW_MAIN_CLASS}{padding-right:16px}}`,
+    `.${ROW_TITLE_CLASS}{color:var(--dsw-alias-label-primary);font-size:14px;`
+      + 'font-weight:400;line-height:22px}',
+    `.${ROW_DESC_CLASS}{color:var(--dsw-alias-label-tertiary);font-size:12px;`
+      + 'font-weight:400;line-height:18px;overflow-wrap:anywhere}',
     // ⚠️ 值列**必须封顶**（`minmax(0,320px)`），不能用 `max-content`：模型写的原因可以有 300 字、
     //    日志路径也很长，`max-content` 会让整个网格撑到内容那么宽（`flex:none` 更让它拒绝收缩），
     //    于是左边的标题被挤成一字一行、面板底部出现横向滚动条（真机截图踩到过）。
@@ -1075,6 +1107,29 @@
     `.${FALLBACK_BUTTON_GHOST_CLASS}{background:transparent;color:var(--dsw-alias-label-primary)}`,
     `.${FALLBACK_BUTTON_GHOST_CLASS}:hover:not(:disabled)`
       + '{background:var(--dsw-alias-interactive-bg-hover)}',
+    // 会话菜单里的删除项兜底：结构、度量与伪类逐条抄原语库 Menu.module.css 的
+    // `.item` / `.itemIcon` / `.itemLabel` / `.danger`（危险色与危险悬停底单独一类）。
+    `.${MENU_ITEM_CLASS}{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;`
+      + 'min-height:34px;padding:6px 8px;border:none;border-radius:var(--dsw-radius-md);'
+      + 'background:transparent;color:var(--dsw-alias-label-primary);font:inherit;'
+      + 'font-size:13px;line-height:20px;text-align:left;cursor:pointer}',
+    '@media (hover:hover){'
+      + `.${MENU_ITEM_CLASS}:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}`,
+    `.${MENU_ITEM_CLASS}:focus-visible{background:var(--dsw-alias-interactive-bg-hover);`
+      + 'outline:none}',
+    `.${MENU_ITEM_CLASS}:disabled{opacity:.4;cursor:not-allowed}`,
+    `.${MENU_ITEM_ICON_CLASS}{display:inline-flex;flex:none;width:14px;height:14px;`
+      + 'align-items:center;justify-content:center;color:var(--dsw-alias-menu-icon)}',
+    `.${MENU_ITEM_ICON_CLASS} svg{width:14px;height:14px}`,
+    `.${MENU_ITEM_LABEL_CLASS}{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;`
+      + 'white-space:nowrap}',
+    `.${MENU_ITEM_DANGER_CLASS},.${MENU_ITEM_DANGER_CLASS} .${MENU_ITEM_ICON_CLASS}`
+      + '{color:var(--dsw-alias-state-error-primary)}',
+    '@media (hover:hover){'
+      + `.${MENU_ITEM_DANGER_CLASS}:hover:not(:disabled)`
+      + '{background:var(--dsw-alias-interactive-bg-hover-danger)}}',
+    `.${MENU_ITEM_DANGER_CLASS}:focus-visible`
+      + '{background:var(--dsw-alias-interactive-bg-hover-danger);outline:none}',
     // 浮层横幅：`shell.overlay` 整层是 click-through，但它的 `> *` 会把指针事件还给每个条目，
     // 所以外层显式关掉、只让卡片可点——横幅绝不能挡住整页。
     `.${BANNER_CLASS}{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);`
@@ -1102,24 +1157,97 @@
     // 提醒与花费（observe 组件）。两个功能都只在浏览器里：花费徽章挂在轮次尾部，
     // 设置页那几行沿用本文件已有的 ROW/SECTION 类；颜色一律走 token，明暗主题自动成立。
     // ---------------------------------------------------------------------
-    '`.${COST_CLASS}{display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;padding:2px 6px;'
-      + 'border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);'
-      + 'border:0.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);'
-      + 'font-size:12px;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}`',
-    '`.${COST_CLASS}[data-agent-control-turn-cost="unknown"]{opacity:.7}`',
-    '`.${OBSERVE_CONTROL_CLASS}{display:flex;align-items:center;gap:10px;flex:none}`',
-    '`.${OBSERVE_VALUE_CLASS}{color:var(--dsw-alias-label-secondary);min-width:38px;text-align:right;'
-      + 'font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}`',
-    '`.${OBSERVE_SELECT_CLASS}{height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);'
-      + 'border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);'
-      + 'font:inherit;font-size:12px;line-height:18px;outline:none}`',
-    '`.${OBSERVE_SELECT_CLASS}:focus-visible{border-color:var(--dsw-alias-brand-primary)}`',
-    '`.${OBSERVE_PRICING_CLASS}{display:flex;flex-direction:column;gap:6px;flex:none;width:min(360px,100%)}`',
-    '`.${OBSERVE_TEXTAREA_CLASS}{box-sizing:border-box;width:100%;min-height:96px;resize:vertical;'
-      + 'padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);'
-      + 'background:transparent;color:var(--dsw-alias-label-primary);'
-      + 'font-family:var(--dsw-font-mono, ui-monospace, monospace);font-size:12px;line-height:18px;outline:none}`',
-    '`.${OBSERVE_TEXTAREA_CLASS}:focus-visible{border-color:var(--dsw-alias-brand-primary)}`',
+    // 花费徽章：照官方「用量」按钮（TurnUsagePanel.module.css 的 .trigger）——28px 高、6×8 内边距、
+    // 8px 圆角、tertiary 字、透明底，只在真有指针的设备上出悬停底色，悬停时文字色**不变**。
+    // ⚠️ 它仍挂在 `turnTail` 槽位：那个槽位在 actions 行**之前**、容器是纵向 flex（gap 16px），
+    //    所以用 `margin-top:4px;margin-left:-6px` 与 `.TS9iAW_actions` 同一套对齐，
+    //    不再像以前那样是独占一行的大字。
+    // `align-self:flex-start` 是这条规则唯一的「非官方」补充：官方按钮在横向的 actions 行里，
+    // 而徽章落在纵向 flex 的 tail 槽位里——不加这一条它会被 stretch 成整行宽，悬停底色变成一条横杠。
+    `.${COST_CLASS}{min-width:0;box-sizing:border-box;display:inline-flex;align-items:center;`
+      + 'align-self:flex-start;gap:4px;height:calc(28px + var(--dsh-content-font-delta,0px));'
+      + 'padding:6px 8px;'
+      + 'margin-top:4px;margin-left:-6px;border:none;border-radius:var(--dsw-radius-sm);'
+      + 'background:transparent;color:var(--dsw-alias-label-tertiary);'
+      + 'font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);'
+      + 'line-height:calc(24px + var(--dsh-content-font-delta,0px));'
+      + 'font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '@media (hover:hover){'
+      + `.${COST_CLASS}:hover{background:var(--dsw-alias-interactive-bg-hover);`
+      + 'color:var(--dsw-alias-label-tertiary)}}',
+    `.${COST_CLASS}[data-agent-control-turn-cost="unknown"]{opacity:.6}`,
+    // 行尾控件容器：右对齐、可折行——窄面板里宁可换行，也不把左边的说明文字压成一列。
+    `.${OBSERVE_CONTROL_CLASS}{display:flex;align-items:center;gap:8px;flex:none;`
+      + 'flex-wrap:wrap;justify-content:flex-end}',
+    `.${OBSERVE_VALUE_CLASS}{color:var(--dsw-alias-label-secondary);min-width:36px;`
+      + 'text-align:right;font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}',
+    // 权限状态这类辅助文案：与原生 desc 同一套度量（12/18 tertiary），与开关分开摆。
+    `.${OBSERVE_HINT_CLASS}{color:var(--dsw-alias-label-tertiary);font-size:12px;`
+      + 'line-height:18px;white-space:nowrap}',
+    // 下拉与文本域：逐条抄 ModelsSection.module.css 的 .input / select.input / .selectInput——
+    // 0.5px border-l4、32px 高、layer-1 底色、10px 内边距，聚焦换 business-primary 且不留外圈。
+    `.${OBSERVE_SELECT_CLASS}{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);`
+      + 'border-radius:var(--dsw-radius-md);height:32px;background:var(--dsw-alias-bg-layer-1);'
+      + 'color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:14px;'
+      + 'line-height:22px;appearance:none;-webkit-appearance:none;cursor:pointer;max-width:240px;'
+      + 'padding-right:32px;background-image:url("' + SELECT_CHEVRON_URL + '");'
+      + 'background-position:right 12px center;background-repeat:no-repeat;'
+      + 'background-size:12px 12px}',
+    `.${OBSERVE_SELECT_CLASS}:focus{border-color:var(--dsw-alias-state-business-primary);`
+      + 'outline:none}',
+    `.${OBSERVE_SELECT_CLASS}:disabled{opacity:.6;cursor:default}`,
+    `.${OBSERVE_PRICING_CLASS}{display:flex;flex-direction:column;gap:6px;flex:none;`
+      + 'width:min(360px,100%)}',
+    // 价目表块里的保存/重置靠右，与其它行的行尾控件对齐。
+    `.${OBSERVE_PRICING_CLASS} .${ACTIONS_CLASS}{justify-content:flex-end}`,
+    // 文本域走同一套输入度量，只把高度交给 rows / min-height，行高与字体换成等宽。
+    `.${OBSERVE_TEXTAREA_CLASS}{box-sizing:border-box;width:100%;min-height:96px;resize:vertical;`
+      + 'padding:6px 10px;border:.5px solid var(--dsw-alias-border-l4);'
+      + 'border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);'
+      + 'color:var(--dsw-alias-label-primary);'
+      + 'font-family:var(--ds-font-family-code,ui-monospace,monospace);'
+      + 'font-size:14px;line-height:18px}',
+    `.${OBSERVE_TEXTAREA_CLASS}:focus{border-color:var(--dsw-alias-state-business-primary);`
+      + 'outline:none}',
+    `.${OBSERVE_TEXTAREA_CLASS}:disabled{opacity:.6;cursor:default}`,
+    // 开关：结构与外观逐条抄原语库的 `_switch_1ik0f_5` / `_thumb_1ik0f_33`——button + span，
+    // 36×20、999px 圆角、2px 内边距，由 aria-checked 决定轨道色与滑块位移。
+    `.${SWITCH_CLASS}{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;`
+      + 'height:20px;padding:2px;border:0;border-radius:999px;corner-shape:round;'
+      + 'background:var(--dsw-alias-border-l3);cursor:pointer}',
+    `.${SWITCH_CLASS}[aria-checked=true]{background:var(--dsw-alias-brand-primary)}`,
+    `.${SWITCH_CLASS}:disabled{cursor:default;opacity:.5}`,
+    `.${SWITCH_CLASS}:focus-visible{outline:var(--dsw-focus-ring-width) solid `
+      + 'var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
+    `.${SWITCH_THUMB_CLASS}{display:block;width:16px;height:16px;border-radius:50%;`
+      + 'corner-shape:round;background:var(--dsw-alias-label-primary-foreground);'
+      + 'transition:transform .12s ease}',
+    `.${SWITCH_CLASS}[aria-checked=false] .${SWITCH_THUMB_CLASS}`
+      + '{background:var(--dsw-alias-switch-thumb)}',
+    `.${SWITCH_CLASS}[aria-checked=true] .${SWITCH_THUMB_CLASS}{transform:translate(16px)}`,
+    // 系统要求减少动效时，滑块位移一起取消（官方原语没有这条；这是本项目既有的 a11y 兜底，
+    // 只影响开了「减少动效」的用户，正常外观不变）。
+    '@media (prefers-reduced-motion:reduce){'
+      + `.${SWITCH_THUMB_CLASS}{transition:none}}`,
+    // 音量滑块：官方没有对应控件，按官方 token 自绘（4px 轨道、14px 圆形 thumb、品牌色填充段）。
+    // 已填充段的比例由 React 写进行内自定义属性 `--dsh-agent-control-range-fill`。
+    `.${OBSERVE_RANGE_CLASS}{appearance:none;-webkit-appearance:none;box-sizing:border-box;`
+      + 'width:140px;height:20px;margin:0;background:transparent;cursor:pointer}',
+    `.${OBSERVE_RANGE_CLASS}:focus-visible{outline:var(--dsw-focus-ring-width) solid `
+      + 'var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
+    `.${OBSERVE_RANGE_CLASS}:disabled{opacity:.6;cursor:default}`,
+    `.${OBSERVE_RANGE_CLASS}::-webkit-slider-runnable-track{height:4px;border-radius:999px;`
+      + `background:linear-gradient(to right,var(--dsw-alias-brand-primary) 0 var(${RANGE_FILL_VAR},0%),`
+      + `var(--dsw-alias-border-l3) var(${RANGE_FILL_VAR},0%) 100%)}`,
+    `.${OBSERVE_RANGE_CLASS}::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;`
+      + 'width:14px;height:14px;margin-top:-5px;border:none;border-radius:50%;'
+      + 'background:var(--dsw-alias-brand-primary)}',
+    `.${OBSERVE_RANGE_CLASS}::-moz-range-track{height:4px;border-radius:999px;`
+      + 'background:var(--dsw-alias-border-l3)}',
+    `.${OBSERVE_RANGE_CLASS}::-moz-range-progress{height:4px;border-radius:999px;`
+      + 'background:var(--dsw-alias-brand-primary)}',
+    `.${OBSERVE_RANGE_CLASS}::-moz-range-thumb{width:14px;height:14px;border:none;`
+      + 'border-radius:50%;background:var(--dsw-alias-brand-primary)}',
   ].join('')
 
   /** 注入一次样式表；没有 document（离线测试）或已注入时什么都不做。 */
@@ -1182,6 +1310,34 @@
       },
       options.icon ?? null,
       options.children ?? null,
+    )
+  }
+
+  /**
+   * 原生 `Switch` 拿不到时的兜底开关。
+   *
+   * 结构与状态语义都照原语：`<button type="button" role="switch" aria-checked aria-label>`
+   * 里套一个 `<span>` 滑块，`onChange` 交出**新值**（不是事件）。外观来自注入的样式表
+   * （`.dsh-agent-control-switch*`，逐条抄官方的 `_switch_1ik0f_5` / `_thumb_1ik0f_33`）。
+   */
+  function FallbackSwitch(props) {
+    const options = props ?? {}
+    const checked = options.checked === true
+    const classes = [SWITCH_CLASS]
+    if (typeof options.className === 'string' && options.className !== '') classes.push(options.className)
+    return React.createElement(
+      'button',
+      {
+        type: 'button',
+        role: 'switch',
+        'aria-checked': checked,
+        'aria-label': options.label,
+        title: options.title,
+        disabled: options.disabled === true,
+        className: classes.join(' '),
+        onClick: () => options.onChange?.(!checked),
+      },
+      React.createElement('span', { className: SWITCH_THUMB_CLASS }),
     )
   }
 
@@ -1495,6 +1651,23 @@
     'cost.pricing.reset': '恢复内置价目表',
     'cost.pricing.saved': '已保存，下一次渲染就生效。',
     'cost.pricing.invalid': '这不是合法的 JSON 对象，没有保存。',
+    'approve.sectionLabel': '自动审批',
+    'approve.title': '自动审批',
+    'approve.intro': '会话的权限预设选「自动审批」时，沙箱越界申请先交给判定模型评估：可回补的自动放行，删除 / 凭据 / 远程 / 系统 / 批量这五类永远转人工确认。人工确认过的同一操作会慢慢学会自动放行。',
+    'approve.enabled.title': '启用自动审批门控',
+    'approve.enabled.desc': '关掉后，即使会话选了「自动审批」预设，所有越界申请也都走人工审批。',
+    'approve.preset.ok': '预设已就绪：可以在会话的权限下拉里选「自动审批」。',
+    'approve.preset.missing': '预设还没生效：重启实例后，权限下拉里才会出现「自动审批」。',
+    'approve.preset.unknown': '预设状态未知。',
+    'approve.judge.label': '判定模型',
+    'approve.judge.source.session-default': '跟随会话默认模型',
+    'approve.judge.source.config.json': '配置钉死',
+    'approve.judge.source.fallback': '兜底',
+    'approve.threshold': '人工确认达到该次数后学习',
+    'approve.rules': '规则（白名单 / 拒绝）',
+    'approve.loadFailed': '读不到自动审批的状态',
+    'approve.saveFailed': '没保存成功：',
+    'approve.saved': '已保存',
   }
 
   const en = {
@@ -1683,6 +1856,23 @@
     'cost.pricing.reset': 'Restore built-in prices',
     'cost.pricing.saved': 'Saved; it takes effect on the next render.',
     'cost.pricing.invalid': 'That is not a valid JSON object, so nothing was saved.',
+    'approve.sectionLabel': 'Auto-approval',
+    'approve.title': 'Auto-approval',
+    'approve.intro': 'With the auto-approve preset selected, sandbox escalation requests go to the judge model first: recoverable ones are allowed, deletion / credential / remote / system / bulk always go to a human. Confirmed operations are learned over time.',
+    'approve.enabled.title': 'Enable the auto-approval gate',
+    'approve.enabled.desc': 'When off, every escalation request goes to a human even if the session uses the auto-approve preset.',
+    'approve.preset.ok': 'Preset ready: pick “Auto-approval” in the session permission menu.',
+    'approve.preset.missing': 'The preset is not active yet: restart the instance and “Auto-approval” will appear in the permission menu.',
+    'approve.preset.unknown': 'Preset status unknown.',
+    'approve.judge.label': 'Judge model',
+    'approve.judge.source.session-default': 'follow session default',
+    'approve.judge.source.config.json': 'pinned in config',
+    'approve.judge.source.fallback': 'fallback',
+    'approve.threshold': 'Confirmations before learning',
+    'approve.rules': 'Rules (allow / deny)',
+    'approve.loadFailed': 'Could not read the auto-approval status',
+    'approve.saveFailed': 'Not saved: ',
+    'approve.saved': 'Saved',
   }
 
   /** 运行时拿到的服务与依赖（factory 注入）。 */
@@ -1702,6 +1892,13 @@
   /** 原生按钮与刷新图标；拿不到时退回 `FallbackButton` / `FallbackRefreshIcon`。 */
   let Button
   let IconRefreshOutlineRegular
+  /**
+   * 原生开关（`button[role=switch]` + 一个 span 滑块）；拿不到时退回 `FallbackSwitch`。
+   *
+   * 结构与度量都照原语库：`Switch({checked, onChange, label, disabled, title, className})`，
+   * `onChange` 收到的是**新值**（不是事件）。两者语义保持一致，调用方只写一份逻辑。
+   */
+  let Switch
   let localeService
   let sessionsService
 /** 客户端 cordis 上下文：留一份，让不接收 ctx 的辅助函数也能问 uiWorkspace / workspaces。 */
@@ -1712,7 +1909,7 @@ let clientCtx
    *
    * 排障抓手 `window.__dshAgentControl.features()` 读的就是它的只读快照。
    */
-  const featureAvailability = { session: null, turn: null, restart: null, notify: null, cost: null }
+  const featureAvailability = { session: null, turn: null, restart: null, notify: null, cost: null, approve: null }
   /** 五个探针的合集：只探一次，`apply` 与排障抓手读的是同一份结果。 */
   let featureProbePromise
 
@@ -2280,6 +2477,15 @@ let clientCtx
       return translate('cost.sectionLabel')
     } catch {
       return '每轮花费'
+    }
+  }
+
+  /** 「自动审批」那一节的页签名（同一个 thunk 约定）。 */
+  function approveSectionLabel() {
+    try {
+      return translate('approve.sectionLabel')
+    } catch {
+      return '自动审批'
     }
   }
 
@@ -3457,10 +3663,10 @@ let clientCtx
       const update = (patch) => setPrefs(saveObservePrefs(patch))
       const preview = () => playCompletionChime(prefs.sound === 'none' ? 'chime' : prefs.sound, prefs.volume)
 
-      // 权限请求只能发生在用户手势里：勾选开关 / 点「测试通知」时申请，完成边沿只读现状。
-      const toggleSystemNotify = (event) => {
-        const checked = event?.target?.checked === true
-        if (!checked) {
+      // 权限请求只能发生在用户手势里：拨开开关 / 点「测试通知」时申请，完成边沿只读现状。
+      // 与原生 `Switch` 同一套语义：参数是**新值**，不是 DOM 事件。
+      const toggleSystemNotify = (next) => {
+        if (next !== true) {
           update({ systemNotify: false })
           return
         }
@@ -3522,11 +3728,11 @@ let clientCtx
 
       const rows = [
         row('chime', t('notify.chime.title'), t('notify.chime.desc'),
-          react.createElement('label', { className: OBSERVE_CONTROL_CLASS },
-            react.createElement('input', {
-              type: 'checkbox',
+          react.createElement('div', { className: OBSERVE_CONTROL_CLASS },
+            react.createElement(Switch, {
               checked: prefs.chime === true,
-              onChange: (event) => update({ chime: event?.target?.checked === true }),
+              label: t('notify.chime.title'),
+              onChange: (next) => update({ chime: next === true }),
             }))),
         row('sound', t('notify.sound.title'), t('notify.sound.desc'),
           react.createElement('div', { className: OBSERVE_CONTROL_CLASS },
@@ -3547,12 +3753,15 @@ let clientCtx
         row('volume', t('notify.volume.title'), t('notify.volume.desc'),
           react.createElement('div', { className: OBSERVE_CONTROL_CLASS },
             react.createElement('input', {
+              className: OBSERVE_RANGE_CLASS,
               type: 'range',
               min: 0,
               max: 100,
               step: 5,
               value: String(Math.round(prefs.volume * 100)),
               disabled: prefs.chime !== true,
+              // 已填充段的比例只能由行内自定义属性给：伪元素（轨道）读不到 value。
+              style: { [RANGE_FILL_VAR]: Math.round(prefs.volume * 100) + '%' },
               onChange: (event) => update({ volume: Number(event?.target?.value) / 100 }),
             }),
             react.createElement('span', { className: OBSERVE_VALUE_CLASS },
@@ -3567,14 +3776,14 @@ let clientCtx
             react.createElement('option', { value: 'current' }, t('notify.scope.current')))),
         row('system', t('notify.system.title'), t('notify.system.desc'),
           react.createElement('div', { className: OBSERVE_CONTROL_CLASS },
-            react.createElement('label', { className: OBSERVE_VALUE_CLASS },
-              react.createElement('input', {
-                type: 'checkbox',
-                checked: prefs.systemNotify === true,
-                disabled: permission === 'unsupported',
-                onChange: toggleSystemNotify,
-              }),
-              permissionText),
+            // 权限状态是**辅助文案**，与开关分开：它不包在 label 里，也不跟着开关走。
+            react.createElement(Switch, {
+              checked: prefs.systemNotify === true,
+              disabled: permission === 'unsupported',
+              label: t('notify.system.title'),
+              onChange: toggleSystemNotify,
+            }),
+            react.createElement('span', { className: OBSERVE_HINT_CLASS }, permissionText),
             renderButton({
               key: 'testSystemNotify',
               variant: 'outline',
@@ -3649,11 +3858,11 @@ let clientCtx
 
       const rows = [
         row('cost', t('cost.show.title'), t('cost.show.desc'),
-          react.createElement('label', { className: OBSERVE_CONTROL_CLASS },
-            react.createElement('input', {
-              type: 'checkbox',
+          react.createElement('div', { className: OBSERVE_CONTROL_CLASS },
+            react.createElement(Switch, {
               checked: prefs.cost === true,
-              onChange: (event) => update({ cost: event?.target?.checked === true }),
+              label: t('cost.show.title'),
+              onChange: (next) => update({ cost: next === true }),
             }))),
         row('pricing', t('cost.pricing.title'), t('cost.pricing.desc'),
           react.createElement('div', { className: OBSERVE_PRICING_CLASS },
@@ -3690,7 +3899,89 @@ let clientCtx
         ...rows)
     }
 
-    return { TurnDeleteAction, DeletedTurnMarker, TurnCost, RestartSection, NotifySection, CostSection, OverlayDialogs }
+    /**
+     * 设置页「自动审批」一节（approve 行）。
+     *
+     * 状态读 host 的 `GET /api/agent-control/approve/status`（同时也是这一行的可用性探针），
+     * 总开关走 `POST /api/agent-control/approve/config`。其余规则（白名单 / 拒绝 / 阈值）在
+     * `$DSH_HOME/agent-control/approval/config.json` 里热改。
+     */
+    const ApproveSection = () => {
+      const t = translate
+      const [gate, setGate] = useState(null)
+      const [error, setError] = useState(null)
+      const [busy, setBusy] = useState(false)
+
+      const load = useCallback(async () => {
+        try {
+          const response = await fetch('/api/agent-control/approve/status', { method: 'GET', cache: 'no-store' })
+          const payload = await response.json()
+          if (payload?.ok === true) {
+            setGate(payload)
+            setError(null)
+          } else {
+            setError(t('approve.loadFailed'))
+          }
+        } catch {
+          setError(t('approve.loadFailed'))
+        }
+      }, [])
+
+      useEffect(() => { void load() }, [load])
+
+      const toggle = async (next) => {
+        setBusy(true)
+        try {
+          const response = await fetch('/api/agent-control/approve/config', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-dsh-agent-control': '1' },
+            body: JSON.stringify({ enabled: next === true }),
+          })
+          const payload = await response.json()
+          if (payload?.ok === true) {
+            await load()
+            setError(null)
+          } else {
+            setError(t('approve.saveFailed') + String(payload?.error?.message ?? ''))
+          }
+        } catch (failure) {
+          setError(t('approve.saveFailed') + String(failure?.message ?? failure))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const info = gate?.gate ?? null
+      const line = (key, content) => react.createElement('div', { className: HINT_CLASS, key }, content)
+      const rows = []
+      if (info !== null) {
+        rows.push(react.createElement('div', { className: ROW_CLASS, key: 'enabled' },
+          react.createElement('div', { className: ROW_MAIN_CLASS },
+            react.createElement('div', { className: ROW_TITLE_CLASS }, t('approve.enabled.title')),
+            react.createElement('div', { className: ROW_DESC_CLASS }, t('approve.enabled.desc'))),
+          react.createElement('div', { className: OBSERVE_CONTROL_CLASS },
+            react.createElement(Switch, {
+              checked: info.enabled === true,
+              label: t('approve.enabled.title'),
+              disabled: busy === true,
+              onChange: (next) => { void toggle(next) },
+            }))))
+        rows.push(line('judge', t('approve.judge.label') + ': ' + String(info.judge?.provider ?? '') + ' / ' + String(info.judge?.model ?? '') + ' (' + String(info.judge?.source ?? '') + ')'))
+        rows.push(line('threshold', t('approve.threshold') + ': ' + String(info.confirmThreshold ?? '')))
+        rows.push(line('rules', t('approve.rules') + ': ' + String(info.allowRules ?? 0) + ' / ' + String(info.denyRules ?? 0)))
+      }
+      if (gate !== null) {
+        rows.push(line('preset', gate.presetReady === true ? t('approve.preset.ok') : gate.presetReady === false ? t('approve.preset.missing') : t('approve.preset.unknown')))
+      }
+      if (error !== null) rows.push(react.createElement('div', { className: ERROR_CLASS, key: 'error' }, error))
+
+      return react.createElement('section', { className: SECTION_CLASS },
+        react.createElement('h2', { className: HEADING_CLASS }, t('approve.title')),
+        react.createElement('p', { className: INTRO_CLASS }, t('approve.intro')),
+        ...rows)
+    }
+
+    return { TurnDeleteAction, DeletedTurnMarker, TurnCost, RestartSection, NotifySection, CostSection, ApproveSection, OverlayDialogs }
   }
 
   /**
@@ -4330,6 +4621,16 @@ let clientCtx
         label: () => costSectionLabel(),
       }, ui.CostSection))
     }
+
+    if (isFeatureAvailable('approve')) {
+      // 设置页「自动审批」：排在「每轮花费」那一节之后（530）。
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: ENTRY.approveSection,
+        order: 530,
+        label: () => approveSectionLabel(),
+      }, ui.ApproveSection))
+    }
   }
 
   /** 接入 locale 服务并注册词典；失败就退回内置文案，功能不受影响。 */
@@ -4381,6 +4682,9 @@ let clientCtx
       IconRefreshOutlineRegular = typeof primitives?.IconRefreshOutlineRegular === 'function'
         ? primitives.IconRefreshOutlineRegular
         : FallbackRefreshIcon
+      // 原生 `Switch`（`button[role=switch]` + span 滑块）拿不到就退回同结构的兜底按钮：
+      // 度量与状态语义都一样，调用方不需要分两套写法。
+      Switch = typeof primitives?.Switch === 'function' ? primitives.Switch : FallbackSwitch
       ensureStyles()
       return { apply, inject: ['slots', 'uiSession', 'uiSession.sessionStatus'] }
     },
@@ -4391,11 +4695,20 @@ let clientCtx
   window.__dshAgentControl = {
     id: PLUGIN_ID,
     apply,
-    fallbacks: { FallbackTrashIcon, FallbackRiskConfirmation, FallbackInfoModal, FallbackButton, FallbackRefreshIcon },
+    fallbacks: {
+      FallbackTrashIcon,
+      FallbackRiskConfirmation,
+      FallbackInfoModal,
+      FallbackButton,
+      FallbackRefreshIcon,
+      FallbackSwitch,
+    },
     syncTurnRows,
     usingNativePrimitives: () => RiskConfirmation === undefined
       ? null
       : RiskConfirmation !== FallbackRiskConfirmation,
+    /** 开关这次用的是原生 `Switch` 还是自带兜底（排障与测试都靠它）。 */
+    usingNativeSwitch: () => Switch !== undefined && Switch !== FallbackSwitch,
     /** 主按钮这次用的是原生 `Button` 还是自带兜底（排障与测试都靠它）。 */
     usingNativeButton: () => Button !== undefined,
     /**

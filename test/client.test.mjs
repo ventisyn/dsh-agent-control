@@ -213,6 +213,14 @@ const primitivesStub = {
       return { type: 'button-primitive', props }
     }
   },
+  get Switch() {
+    if (!primitivesAccess.includes('Switch')) primitivesAccess.push('Switch')
+    // 原生开关是普通函数组件（不是 forwardRef），签名 `{ checked, onChange, label, ... }`，
+    // `onChange` 交出新值。替身保持同样的形状，调用方写一份逻辑就能两边通用。
+    return function Switch(props) {
+      return { type: 'switch-primitive', props }
+    }
+  },
   get IconRefreshOutlineRegular() {
     if (!primitivesAccess.includes('IconRefreshOutlineRegular')) primitivesAccess.push('IconRefreshOutlineRegular')
     return function IconRefreshOutlineRegular(props) {
@@ -343,11 +351,12 @@ test('factory 只 require 声明过的模块，且用到的导出名都取到了
     'MenuItemButton',
     'Modal',
     'RiskConfirmation',
+    'Switch',
     'Tooltip',
   ])
 })
 
-test('apply 注册八条槽位条目（五个组件），且每个 list 槽位都带 id', async () => {
+test('apply 注册九条槽位条目（六个组件），且每个 list 槽位都带 id', async () => {
   await loaded.apply(makeContext())
 
   assert.deepEqual(slotInjections.sort(), [
@@ -356,7 +365,8 @@ test('apply 注册八条槽位条目（五个组件），且每个 list 槽位�
     // 轮次尾部两个条目：已删轮次的隐藏标记（turn）与每轮花费徽章（cost）。
     'conversation.chat.turnTail',
     'conversation.chat.turnTail',
-    // 设置页三节：热重启（restart）、任务完成提醒（notify）与每轮花费（cost）。
+    // 设置页四节：热重启（restart）、任务完成提醒（notify）、每轮花费（cost）与自动审批（approve）。
+    'settings.section',
     'settings.section',
     'settings.section',
     'settings.section',
@@ -364,7 +374,7 @@ test('apply 注册八条槽位条目（五个组件），且每个 list 槽位�
   ])
   assert.deepEqual(serviceInjections.sort(), ['locale', 'sessions'], '服务注入走 ctx.inject')
 
-  assert.equal(registrations.length, 8)
+  assert.equal(registrations.length, 9)
   for (const entry of registrations) {
     assert.equal(entry.options.name, entry.name, 'register 的 name 必须与 inject 的槽位一致')
     if (entry.name === 'contextMenu.icon') {
@@ -3159,12 +3169,13 @@ test('组件探针：只关掉重启时，设置页不注册、重启界面不�
     await copy.apply(makeContext())
 
     assert.deepEqual(probed.sort(), [
+      '/api/agent-control/approve/status',
       '/api/agent-control/cost/status',
       '/api/agent-control/notify/status',
       '/api/agent-control/restart/status',
       '/api/agent-control/session/status',
       '/api/agent-control/turn/status',
-    ], '五个组件各探一次（同源只读 GET）')
+    ], '六个组件各探一次（同源只读 GET）')
     assert.deepEqual(slotInjections.sort(), [
       'contextMenu.icon',
       'conversation.chat.assistant-actions',
@@ -3172,10 +3183,11 @@ test('组件探针：只关掉重启时，设置页不注册、重启界面不�
       'conversation.chat.turnTail',
       'settings.section',
       'settings.section',
+      'settings.section',
       'shell.overlay',
-    ], '★ 关掉重启后设置页只剩提醒与花费两节')
-    assert.equal(registrations.filter((entry) => entry.name === 'settings.section').length, 2,
-      '关掉重启就只剩提醒与花费两节')
+    ], '★ 关掉重启后设置页只剩提醒、花费与自动审批三节')
+    assert.equal(registrations.filter((entry) => entry.name === 'settings.section').length, 3,
+      '关掉重启就只剩提醒、花费与自动审批三节')
     assert.equal(registrations.some((entry) => entry.options.id === 'agent-control-restart'), false,
       '★ 关掉重启就不该注册热重启那一节')
     assert.deepEqual(globalThis.window.__dshAgentControl.features(), {
@@ -3184,6 +3196,7 @@ test('组件探针：只关掉重启时，设置页不注册、重启界面不�
       restart: false,
       notify: true,
       cost: true,
+      approve: true,
     }, '排障抓手要如实报告这次探测到的开关')
 
     // 弹窗宿主里不再有重启/关闭那一套：剩下的删除用途没有目标时什么都不渲染。
@@ -3210,6 +3223,7 @@ test('组件探针：全部探不到（网络错误）时一个槽位都不注�
       restart: false,
       notify: false,
       cost: false,
+      approve: false,
     })
   } finally {
     copy.restore()
@@ -3716,6 +3730,91 @@ test('系统通知：设置节里能渲染开关与权限状态，未授权时�
   }
 })
 
+test('设置页的开关是 role=switch 的按钮（不再是 checkbox），权限状态是独立的辅助文案', async () => {
+  const api = observeApi()
+  const fake = installFakeNotification('default', [], [])
+  try {
+    api.save({ chime: true, volume: 0.6, systemNotify: false, cost: true })
+    await loaded.apply(makeContext())
+
+    const notify = registrations.find((item) => item.options.id === 'agent-control-notify')
+    const tree = renderComponent(notify.component, {})
+
+    // 原生 Switch 在场时，树里留下的是「函数组件 + props」这一层（假 React 不展开函数组件），
+    // 所以按组件名认，而不是按它渲染出来的节点类型认。
+    assert.equal(globalThis.window.__dshAgentControl.usingNativeSwitch(), true, '这次用的是原生 Switch')
+    const isSwitch = (element) => typeof element.type === 'function'
+      && element.type.name === 'Switch'
+      && element.props !== null && typeof element.props === 'object'
+      && Object.prototype.hasOwnProperty.call(element.props, 'checked')
+    const switches = findAll(tree, isSwitch)
+    assert.equal(switches.length, 2, '提醒这一节有铃声与系统通知两个开关')
+    assert.deepEqual(
+      switches.map((element) => element.props.label),
+      ['任务完成时响铃', '系统通知'],
+      '开关的 aria-label 用行标题（不是空标签）',
+    )
+    assert.equal(switches[0].props.checked, true, '铃声默认开着')
+    assert.equal(switches[1].props.checked, false, '系统通知默认关着')
+    assert.equal(switches[1].props.disabled, false, '权限未定时开关仍可拨（点击时才申请权限）')
+
+    // ★ 一个 checkbox 都不该再有：开关换成了 button[role=switch]。
+    assert.equal(
+      findAll(tree, (element) => element.type === 'input' && element.props?.type === 'checkbox').length,
+      0,
+      '★ 开关不再是 input[type=checkbox]',
+    )
+    // ★ 也不再有任何 label：开关的文案靠 aria-label，权限文字不再被包进 label 里。
+    assert.equal(findAll(tree, (element) => element.type === 'label').length, 0, '★ 不再用 label 包控件')
+
+    // 权限状态是独立的辅助文案（12/18 tertiary）。
+    const hints = findAll(tree, (element) => element.props?.className === 'dsh-agent-control-observe-hint')
+    assert.equal(hints.length, 1, '权限状态要有自己的一行辅助文案')
+    assert.equal(collectText(hints[0]).join(''), '尚未授权')
+
+    // 滑块仍是原生 range（无障碍与键盘行为都来自它），已填充比例走行内自定义属性。
+    const ranges = findAll(tree, (element) => element.type === 'input' && element.props?.type === 'range')
+    assert.equal(ranges.length, 1)
+    assert.equal(String(ranges[0].props.style['--dsh-agent-control-range-fill']), '60%')
+
+    // 花费那一节的开关同样是原生 Switch。
+    const cost = registrations.find((item) => item.options.id === 'agent-control-cost')
+    const costTree = renderComponent(cost.component, {})
+    const costSwitches = findAll(costTree, isSwitch)
+    assert.equal(costSwitches.length, 1, '每轮花费只有一个开关')
+    assert.equal(costSwitches[0].props.label, '每轮显示花费')
+    assert.equal(costSwitches[0].props.checked, true)
+  } finally {
+    fake.restore()
+    api.save({ chime: true, volume: 0.6, systemNotify: false, cost: true })
+    api.reset()
+  }
+})
+
+test('开关：拿不到原生 Switch 时，兜底仍是 button[role=switch]，onChange 交出的是新值', () => {
+  const { FallbackSwitch } = globalThis.window.__dshAgentControl.fallbacks
+  assert.equal(typeof FallbackSwitch, 'function', '兜底开关要挂在排障抓手上')
+
+  const changes = []
+  const off = FallbackSwitch({ checked: false, label: '任务完成提醒', onChange: (next) => changes.push(next) })
+  assert.equal(off.type, 'button', '兜底是真正的 button（键盘可达）')
+  assert.equal(off.props.type, 'button')
+  assert.equal(off.props.role, 'switch')
+  assert.equal(off.props['aria-checked'], false, '关着时 aria-checked=false')
+  assert.equal(off.props['aria-label'], '任务完成提醒', '没有可见文案的开关必须带 aria-label')
+  assert.match(String(off.props.className), /dsh-agent-control-switch/)
+  // 结构照官方原语：一个 span 滑块，而不是 ::after 伪元素。
+  assert.equal(off.children.length, 1)
+  assert.equal(off.children[0].type, 'span')
+  assert.equal(off.children[0].props.className, 'dsh-agent-control-switch-thumb')
+  off.props.onClick()
+  assert.deepEqual(changes, [true], '★ 点一下交出新值 true（与原生 Switch 同一套语义）')
+
+  const on = FallbackSwitch({ checked: true, label: 'x', disabled: true, onChange: () => {} })
+  assert.equal(on.props['aria-checked'], true)
+  assert.equal(on.props.disabled, true)
+})
+
 /** 在假元素树里找符合条件的节点（测试里的树是普通对象，没有 DOM）。 */
 function findNodes(tree, predicate, out = []) {
   if (tree === null || typeof tree !== 'object') return out
@@ -3779,5 +3878,80 @@ test('系统通知：点「测试通知」会真的发出一条并给出结果�
     fake.restore()
     api.save({ systemNotify: false })
     api.reset()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 注入的样式表：模板字符串必须真的插值
+// ---------------------------------------------------------------------------
+
+test('注入的样式表里没有未插值的模板尾巴，关键控件规则都在场', async () => {
+  // ensureStyles 只在 factory 求值时跑一次，模块级 style 标签也就注入一次：
+  // 必须换一份新实例（新模块实例 = 再注入一次）才拿得到 textContent。
+  const injected = []
+  const originalDocument = globalThis.document
+  globalThis.document = {
+    querySelector: () => null,
+    createElement: () => ({ dataset: {}, textContent: '' }),
+    head: { appendChild: (tag) => injected.push(tag) },
+  }
+  const copy = await loadBundleCopy('styles-interpolation', async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, enabled: true }),
+  }))
+  try {
+    assert.equal(injected.length, 1, '有 document 时应当恰好注入一次样式表')
+    const css = String(injected[0].textContent)
+    assert.ok(css.length > 2000, '样式表要真的拼出来，实际 ' + css.length + ' 字符')
+    // 单引号包着的 `模板` 不会插值：整条规则失效，还会把 ${ 与反引号原样写进样式表。
+    assert.equal(css.includes('${'), false, '★ 注入的 CSS 里不能残留未插值的 ${')
+    assert.equal(css.includes('`'), false, '★ 注入的 CSS 里不能残留 JS 模板字符串的反引号')
+    // 类名改了却漏拼一段，会静默变成「没有样式」——所以逐条点名关键规则。
+    // 每条都注明抄的是哪个官方组件的哪条规则（数值来自运行中的页面里的样式表）。
+    for (const selector of [
+      // 花费徽章 = 官方「用量」按钮（TurnUsagePanel.module.css 的 .trigger）。
+      '.dsh-agent-control-cost{min-width:0;box-sizing:border-box;display:inline-flex;',
+      '.dsh-agent-control-cost:hover{background:var(--dsw-alias-interactive-bg-hover);',
+      '.dsh-agent-control-cost[data-agent-control-turn-cost="unknown"]{',
+      // 设置行 = PreferenceRow.module.css（8px 间距、标题 400 14/22、描述 tertiary 12/18）。
+      '.dsh-agent-control-row{display:flex;align-items:center;gap:8px;padding:16px 0;',
+      '.dsh-agent-control-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding-right:48px}',
+      '.dsh-agent-control-row-title{color:var(--dsw-alias-label-primary);font-size:14px;font-weight:400;line-height:22px}',
+      '.dsh-agent-control-row-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;',
+      // 输入类 = ModelsSection.module.css 的 .input / select.input / .selectInput。
+      '.dsh-agent-control-observe-select{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);',
+      'background-image:url("data:image/svg+xml,',
+      '.dsh-agent-control-observe-select:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}',
+      '.dsh-agent-control-observe-textarea:focus{',
+      // 开关 = 原语库的 _switch_1ik0f_5 / _thumb_1ik0f_33。
+      '.dsh-agent-control-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;',
+      '.dsh-agent-control-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary)}',
+      '.dsh-agent-control-switch[aria-checked=true] .dsh-agent-control-switch-thumb{transform:translate(16px)}',
+      '.dsh-agent-control-switch:focus-visible{',
+      '.dsh-agent-control-switch-thumb{display:block;width:16px;height:16px;border-radius:50%;',
+      // 自绘滑块（官方没有对应控件，按官方 token 画）。
+      '.dsh-agent-control-observe-range{appearance:none;-webkit-appearance:none;box-sizing:border-box;',
+      '.dsh-agent-control-observe-range::-webkit-slider-thumb{',
+      // 会话菜单兜底项 = 原语库 Menu.module.css 的 .item / .itemIcon / .itemLabel / .danger。
+      '.dsh-agent-control-menu-item{display:flex;align-items:center;gap:6px;',
+      '.dsh-agent-control-menu-item-icon{display:inline-flex;flex:none;width:14px;height:14px;',
+      '.dsh-agent-control-menu-item-danger,.dsh-agent-control-menu-item-danger .dsh-agent-control-menu-item-icon{color:var(--dsw-alias-state-error-primary)}',
+    ]) {
+      assert.ok(css.includes(selector), '样式表里缺少规则：' + selector)
+    }
+    // 官方没有的东西不许出现在样式表里：没有光晕、没有第二层底色、没有 checkbox 仿制、
+    // 没有浏览器原生的滑块彩色，也没有「最后一行不要分割线」这种与官方不同的做法。
+    assert.equal(css.includes('color-mix'), false, '官方输入控件没有柔和光晕')
+    assert.equal(css.includes(':checked'), false, '开关是 button[role=switch]，不再用 checkbox 的 :checked')
+    assert.equal(css.includes('accent-color'), false, '滑块不再用浏览器原生彩色')
+    assert.equal(css.includes('row:last-child'), false, '每行都留分割线（官方 PreferenceRow 就是这样）')
+    // 官方悬停只在真有指针的设备上生效。
+    assert.ok(css.includes('@media (hover:hover)'), '悬停要包在 @media (hover:hover) 里')
+    assert.ok(css.includes('@media (prefers-reduced-motion:reduce)'), '开关动画要尊重减少动效偏好')
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+    copy.restore()
   }
 })

@@ -33,6 +33,9 @@ export const PATHS = {
   // 这类操作只从界面触发（AGENTS.md 3.4）。它与热重启是两件事：关闭就是让进程退出，
   // 没有辅助进程、没有新进程、没有续作投递。
   shutdown: `${API_PREFIX}/shutdown`,
+  // 自动审批门控（approve）：一条只读状态探针（同时也是组件探针）+ 一条配置路由。
+  approveStatus: `${API_PREFIX}/approve/status`,
+  approveConfig: `${API_PREFIX}/approve/config`,
   // 模型可见的工具名。client 侧也有一份同名常量（浏览器 bundle 与 host 模块不共享模块图），
   // 两边的值必须一致。
   restartToolName: 'restart_harness',
@@ -68,6 +71,8 @@ export const FEATURES = {
   restart: { plugin: `${PLUGIN_NAME}/restart`, probe: `${API_PREFIX}/restart/status` },
   notify: { plugin: `${PLUGIN_NAME}/notify`, probe: PATHS.notifyStatus },
   cost: { plugin: `${PLUGIN_NAME}/cost`, probe: PATHS.costStatus },
+  // 自动审批门控：挂在 `approval/request` 上的判定管道（只有 auto-approve 预设下才接管）。
+  approve: { plugin: `${PLUGIN_NAME}/approve`, probe: PATHS.approveStatus },
 }
 
 /**
