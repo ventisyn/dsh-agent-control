@@ -37,7 +37,7 @@ const { apply, pruneOrphanArchives } = await import('../src/index.mjs')
 
 /** 造一个临时 DSH_HOME，并在测试结束后还原环境变量。 */
 function tempHome(t) {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-agent-control-host-'))
+  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-plugin-besket-host-'))
   const previous = process.env.DSH_HOME
   process.env.DSH_HOME = home
   t.after(() => {
@@ -568,7 +568,7 @@ const DENIED_DELETE_REQUESTS = [
   ['跨站表单：别的 Origin + text/plain', { origin: 'http://evil.example', 'content-type': 'text/plain' }, 403, ERROR_CODES.requestDenied],
   ['同源但 content-type 是 text/plain', { 'content-type': 'text/plain' }, 400, ERROR_CODES.invalidRequest],
   ['同源但没有 content-type', { 'content-type': undefined }, 400, ERROR_CODES.invalidRequest],
-  ['自定义头可信、content-type 却是 text/plain', { origin: undefined, 'x-dsh-agent-control': '1', 'content-type': 'text/plain' }, 400, ERROR_CODES.invalidRequest],
+  ['自定义头可信、content-type 却是 text/plain', { origin: undefined, 'x-dsh-plugin-besket': '1', 'content-type': 'text/plain' }, 400, ERROR_CODES.invalidRequest],
 ]
 
 test('★ POST /session/delete 被拒：缺可信凭据 403 REQUEST_DENIED、content-type 不对 400，目录一个都不少', async (t) => {
@@ -595,7 +595,7 @@ test('POST /session/delete：同源浏览器请求、或带自定义头的请求
   for (const [sessionId, dirName, headers] of [
     ['1afe9c3b-fd0c-4d6f-9ecf-a1f6261ad721', '1afe9c3b-fd0c-4d6f-9ecf-a1f6261ad721', {}],
     // 没有 Origin 时靠自定义头放行（脚本 / 非浏览器调用者）。
-    ['session-7', 'session-7', { origin: undefined, 'x-dsh-agent-control': '1' }],
+    ['session-7', 'session-7', { origin: undefined, 'x-dsh-plugin-besket': '1' }],
   ]) {
     const response = await call(host, PATHS.sessionDelete, { body: JSON.stringify({ sessionId }), headers })
     assert.equal(response.status, 200, sessionId)
@@ -632,7 +632,7 @@ test('★ POST /turn/delete 被拒：缺可信凭据 403 REQUEST_DENIED、conten
 })
 
 test('POST /turn/delete：同源浏览器请求、或带自定义头的请求，照常 200', async () => {
-  for (const [headers, index] of [[{}, 1], [{ origin: undefined, 'x-dsh-agent-control': '1' }, 2]]) {
+  for (const [headers, index] of [[{}, 1], [{ origin: undefined, 'x-dsh-plugin-besket': '1' }, 2]]) {
     const { host, turns } = makeTurnDeleteHost()
     const response = await call(host, PATHS.turnDelete, {
       body: JSON.stringify({ sessionId: 't', assistantMessageId: turns[index].assistantId }),
@@ -1076,7 +1076,7 @@ test('可信校验：同源放行、无 Origin 无自定义头拒绝、Origin �
   const sameOrigin = { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080' }
   assert.equal(checkRestartTrust(sameOrigin), undefined, '同源 POST 放行')
   assert.equal(checkRestartTrust({ host: '127.0.0.1:3080' }), 403, '没有 Origin 就必须带自定义头')
-  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', 'x-dsh-agent-control': '1' }), undefined)
+  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', 'x-dsh-plugin-besket': '1' }), undefined)
   assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', origin: 'http://evil.example' }), 403, 'Origin 的 host 必须等于 Host')
   assert.equal(checkRestartTrust({ origin: 'http://127.0.0.1:3080' }), 403, '没有 Host 头就无法比对')
   assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', origin: 'null' }), 403, '解析不出来的 Origin 不可信')
@@ -1440,7 +1440,7 @@ test('GET /restart/status：形状齐全，blockers 按现场计数', async (t) 
   assert.equal(response.body.blockers.jobs, 1, 'jobs 是数量，而且只数在跑的')
   assert.equal(response.body.pending, null)
   assert.equal(response.body.last, null)
-  assert.equal(existsSync(path.join(home, 'agent-control', 'restart', 'pending.json')), false)
+  assert.equal(existsSync(path.join(home, 'besket', 'restart', 'pending.json')), false)
 })
 
 test('新进程的续作投递：拉起会话、投一次、结果合并写进 last.json', async (t) => {
@@ -1631,7 +1631,7 @@ test('启动参数重放：--port 0（OS 随机端口）时把真实端口原地
   ctx.webServer = { port: 3080, host: '127.0.0.1' }
   const deps = makeRestartDeps(ctx, { dshHome: os.tmpdir(), argv: ['/x/bin.js', '--port', '0'] })
   assert.deepEqual(deps.argvForReplay, ['/x/bin.js', '--port', '3080', '--no-open'], '钉住端口 + 补 --no-open')
-  assert.equal(deps.statusUrl, 'http://127.0.0.1:3080/api/agent-control/restart/status')
+  assert.equal(deps.statusUrl, 'http://127.0.0.1:3080/api/besket/restart/status')
 })
 
 // ---------------------------------------------------------------------------
@@ -1639,7 +1639,7 @@ test('启动参数重放：--port 0（OS 随机端口）时把真实端口原地
 // ---------------------------------------------------------------------------
 
 test('关闭错误码到 HTTP 状态的映射：403 / 501 / 500；旧码语义不动', () => {
-  assert.equal(PATHS.shutdown, '/api/agent-control/shutdown', '路径是与 client 的契约（浏览器侧有一份常量副本）')
+  assert.equal(PATHS.shutdown, '/api/besket/shutdown', '路径是与 client 的契约（浏览器侧有一份常量副本）')
   assert.equal(statusForCode(ERROR_CODES.shutdownDenied), 403, '请求不可信')
   assert.equal(statusForCode(ERROR_CODES.shutdownUnsupported), 501, '这个部署没有 appExit，做不到')
   assert.equal(statusForCode(ERROR_CODES.shutdownFailed), 500, '请求宿主退出时抛错')
@@ -1720,7 +1720,7 @@ test('重启的日志文件名在重启那一刻现算，不沿用进程启动�
   const deps = createRestartState(ctx, { dshHome: home, now: () => now })
 
   // 启动时的缺省名字（用真实时钟算，与 `now` 注入无关——这一点不重要，只要它是个合法文件名）。
-  assert.match(deps.logFile, /agent-control-restart-\d{8}-\d{6}\.log$/, '启动时算出来的缺省名字')
+  assert.match(deps.logFile, /besket-restart-\d{8}-\d{6}\.log$/, '启动时算出来的缺省名字')
   assert.equal(typeof deps.freshLogFile, 'function')
   // `freshLogFile` 走 `deps.now()`：把时钟拨到两小时后，名字必须跟着走。
   now = startAt + 2 * 60 * 60 * 1000

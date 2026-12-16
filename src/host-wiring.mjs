@@ -1,5 +1,5 @@
 /**
- * dsh-agent-control — host 端「按组件接线」的唯一实现。
+ * dsh-plugin-besket — host 端「按组件接线」的唯一实现。
  *
  * 五个组件（会话删除 / 轮次删除 / 热重启与关闭 / 任务完成提醒 / 每轮花费）各自可以被单独开关：
  * 在插件列表里关掉某一个，宿主会把 patch 里对应的那一行写成 `disabled: true`，而 loader 对
@@ -74,7 +74,7 @@ const MAX_BODY_BYTES = 64 * 1024
  * 已经注册过的组件（进程内）。
  *
  * 为什么需要：同一个进程里可能有两个来源调用同一份接线——主入口为了兼容「只有一行
- * `agent-control` 的旧 profile」会把五个组件都装一遍，而各个子插件行各自装自己那一个。
+ * `besket` 的旧 profile」会把五个组件都装一遍，而各个子插件行各自装自己那一个。
  * `webServer.register` 对同一个 `(kind, path)` 会抛错，`tools.register` 也不该把同一份工具
  * 注册两次，所以这里做一道「先到先得」：后到的直接跳过。
  *
@@ -88,7 +88,7 @@ const MAX_BODY_BYTES = 64 * 1024
 const featureClaims = new Set()
 
 /**
- * 主行（`agent-control`）那一行的 `config`，由 `src/index.mjs` 在 apply 时记下。
+ * 主行（`besket`）那一行的 `config`，由 `src/index.mjs` 在 apply 时记下。
  *
  * 为什么需要：`approval` 这个开关历史上写在主行上，组件拆行之后「热重启」有了自己那一行，而
  * profile 里的旧配置**仍然写在主行**。子行 apply 时拿不到兄弟行的 config，所以主行把它存这里当回退；
@@ -181,14 +181,14 @@ export function featureDisabled(config) {
 }
 
 /**
- * 这个组件有没有「自己那一行」（`dsh-agent-control/session` 等）。
+ * 这个组件有没有「自己那一行」（`dsh-plugin-besket/session` 等）。
  *
  * 为什么主入口必须知道这件事：插件列表右侧的开关会往 profile 的 patch 里写一条
  * `{ id, disabled: true }` 覆盖行，而 loader 对禁用的行**根本不会调用它的 apply**。主入口若无条件
  * 把五个组件全装上，关掉某个子行就完全不起作用——路由还在、界面也照样显示它的入口。
  *
  * 判据是 loader 里的**行存不存在**（不看它开没开）：行在 = 这一行是唯一负责人（开着：它自己装；
- * 关掉：谁都不装，于是路由消失、界面入口随之消失）；行不在（例如只有一行 `agent-control` 的旧
+ * 关掉：谁都不装，于是路由消失、界面入口随之消失）；行不在（例如只有一行 `besket` 的旧
  * profile）= 主入口负责，行为与以前完全一致。
  *
  * 拿不到 loader 服务时返回 false（= 没有自己那一行，主入口照旧全装）：这是保守的一侧——查不到
@@ -207,7 +207,7 @@ export function hasOwnRow(ctx, feature) {
   return rows.some((entry) => rowMatchesName(entry?.options?.name, wanted))
 }
 
-/** 行的模块名是不是这一行：`dsh-agent-control/session`（也认被套进别的前缀的写法）。 */
+/** 行的模块名是不是这一行：`dsh-plugin-besket/session`（也认被套进别的前缀的写法）。 */
 function rowMatchesName(name, wanted) {
   return typeof name === 'string' && (name === wanted || name.endsWith(`/${wanted}`))
 }
@@ -252,7 +252,7 @@ function logQuiet(ctx, message) {
 /**
  * 装「会话」组件：列会话 + 删会话（含幽灵清理）+ 自己的只读探针。
  *
- * 由主入口（这个组件没有自己那一行时）或 `src/session-plugin.mjs`（`agent-control-session` 行）调用。
+ * 由主入口（这个组件没有自己那一行时）或 `src/session-plugin.mjs`（`besket-session` 行）调用。
  *
  * @param {any} ctx - cordis 上下文。
  * @param {{ stopTimeoutMs?: number }} [host] - 副作用注入（离线测试把停 agent 的超时压小）。
@@ -429,7 +429,7 @@ async function handleFeatureStatus() {
  * 同源 Origin / 自定义头规则仍留作第二道，挡掉带凭据的跨站或没有来源信息的请求。
  * 另外，`<form enctype="text/plain">` 能让别的网页跨站发出一个「简单请求」——体里拼出 JSON、
  * content-type 却是 text/plain。所以还要：
- *   1. 可信：同源 Origin 的 host 必须等于 Host 头；没有 Origin 时必须带 `x-dsh-agent-control: 1`；
+ *   1. 可信：同源 Origin 的 host 必须等于 Host 头；没有 Origin 时必须带 `x-dsh-plugin-besket: 1`；
  *   2. `content-type` 必须是 JSON（跨站表单发不出这个头，除非先过 CORS 预检）。
  *
  * @param {any} ctx - cordis 上下文。
@@ -445,7 +445,7 @@ function assertTrustedJsonRequest(ctx, req, deniedCode) {
       deniedCode,
       denied === 401
         ? '这次请求没有通过宿主的鉴权（401）；请从已登录的界面发起，或重新登录后再试'
-        : '这次请求没有通过可信校验（403）：需要一个同源的浏览器请求，或带上 x-dsh-agent-control: 1 头',
+        : '这次请求没有通过可信校验（403）：需要一个同源的浏览器请求，或带上 x-dsh-plugin-besket: 1 头',
       { status: denied },
     )
   }
@@ -455,7 +455,7 @@ function assertTrustedJsonRequest(ctx, req, deniedCode) {
 }
 
 /**
- * `GET /api/agent-control/restart/status`：重启现场与最近一次结果。
+ * `GET /api/besket/restart/status`：重启现场与最近一次结果。
  *
  * **不做可信校验**：辅助进程要用它当就绪探针（普通 `fetch`，既没有 Origin 也没有自定义头），
  * 加校验会让重启永远「确认不了就绪」。它只读，不改任何状态；`POST /restart` 才是那道必须守的门。
@@ -469,7 +469,7 @@ async function handleRestartStatus(ctx, restart) {
 }
 
 /**
- * `POST /api/agent-control/restart`：用户从设置页发起重启。
+ * `POST /api/besket/restart`：用户从设置页发起重启。
  *
  * 三重输入校验，缺一不可：
  *   1. 可信：宿主的 WebServer `auth` 策略（默认 required）先做来源 + 凭据准入，本插件再用自己的
@@ -500,7 +500,7 @@ async function handleRestartRequest(ctx, restart, payload, req) {
 }
 
 /**
- * `POST /api/agent-control/shutdown`：用户从界面关闭这个实例。
+ * `POST /api/besket/shutdown`：用户从界面关闭这个实例。
  *
  * 闸门与 `/restart` 完全一致：宿主 WebServer 的 `auth` 策略先做来源 + 凭据准入，本插件再用
  * 自己的同源/自定义头规则补一道，然后要求 `content-type: application/json`。请求体不要求任何字段
@@ -548,7 +548,7 @@ async function handleShutdownRequest(ctx, restart, req) {
 }
 
 /**
- * `GET /api/agent-control/turns?sessionId=`：这个会话里已经被删掉的轮次。
+ * `GET /api/besket/turns?sessionId=`：这个会话里已经被删掉的轮次。
  *
  * 界面读的是 append-only 日志，被删的轮次仍然在里面，所以要靠墓碑把那一轮藏起来。
  *
@@ -577,7 +577,7 @@ async function handleListDeletedTurns(ctx, _payload, url) {
 }
 
 /**
- * `GET /api/agent-control/sessions`：列出可管理的会话。
+ * `GET /api/besket/sessions`：列出可管理的会话。
  *
  * @param {any} ctx - cordis 上下文。
  * @returns {Promise<{ status: number, body: any }>} 响应。
@@ -601,7 +601,7 @@ async function handleListSessions(ctx) {
 }
 
 /**
- * `POST /api/agent-control/session/delete`：删除一个会话。
+ * `POST /api/besket/session/delete`：删除一个会话。
  *
  * @param {any} ctx - cordis 上下文。
  * @param {any} payload - 请求体。
@@ -746,7 +746,7 @@ async function rollbackHidingArchive(ctx, sessionId, archivedName) {
 }
 
 /**
- * `POST /api/agent-control/turn/delete`：从模型可见面上删掉一轮。
+ * `POST /api/besket/turn/delete`：从模型可见面上删掉一轮。
  *
  * @param {any} ctx - cordis 上下文。
  * @param {any} payload - 请求体。
@@ -969,7 +969,7 @@ function safeCall(fn) {
 // ---------------------------------------------------------------------------
 
 /**
- * 自动审批门控的数据目录：`$DSH_HOME/agent-control/approval`。
+ * 自动审批门控的数据目录：`$DSH_HOME/besket/approval`。
  *
  * 三个文件：`config.json`（规则，可热改）、`learning.json`（确认计数与样本）、`audit.log`（流水）。
  */
@@ -977,7 +977,7 @@ export function approvalDir() {
   const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() !== ''
     ? process.env.DSH_HOME
     : path.join(os.homedir(), '.dsh')
-  return path.join(home, 'agent-control', 'approval')
+  return path.join(home, 'besket', 'approval')
 }
 
 /** 读一个 JSON 文件；不存在或坏了都当「没有」（调用方给默认值）。 */
@@ -1070,7 +1070,7 @@ async function callJudgeModel(ctx, payload, config) {
  */
 export function createApproveRuntime(ctx, host = {}) {
   const dir = typeof host?.dshHome === 'string' && host.dshHome !== ''
-    ? path.join(host.dshHome, 'agent-control', 'approval')
+    ? path.join(host.dshHome, 'besket', 'approval')
     : approvalDir()
   const configFile = path.join(dir, 'config.json')
   const stateFile = path.join(dir, 'learning.json')
@@ -1105,7 +1105,7 @@ export function createApproveRuntime(ctx, host = {}) {
   return runtime
 }
 
-/** GET /api/agent-control/approve/status：组件探针 + 审批门控的当前状态。 */
+/** GET /api/besket/approve/status：组件探针 + 审批门控的当前状态。 */
 async function handleApproveStatus(ctx, runtime) {
   const config = runtime.config()
   const route = resolveJudgeRoute(ctx, config)
@@ -1130,7 +1130,7 @@ async function handleApproveStatus(ctx, runtime) {
   }
 }
 
-/** POST /api/agent-control/approve/config：界面上的「自动审批」总开关（只认 enabled）。 */
+/** POST /api/besket/approve/config：界面上的「自动审批」总开关（只认 enabled）。 */
 async function handleApproveConfig(ctx, runtime, payload, req) {
   assertTrustedJsonRequest(ctx, req, ERROR_CODES.requestDenied)
   if (payload === null || typeof payload !== 'object' || typeof payload.enabled !== 'boolean') {
@@ -1203,7 +1203,7 @@ export function ensureApprovePreset(ctx) {
   if (/^\s*- id:\s*permission\s*$/m.test(text)) return { status: 'manual-required', patchPath }
   const block = [
     '',
-    '# ── 自动审批预设（dsh-agent-control 挂载时补上；改完重启生效）──────────',
+    '# ── 自动审批预设（dsh-plugin-besket 挂载时补上；改完重启生效）──────────',
     '- id: permission',
     "  name: '@deepseek-ai/dsh-permission-presets'",
     '  config:',

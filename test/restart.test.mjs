@@ -48,7 +48,7 @@ import {
 
 /** 造一个临时「$DSH_HOME」，测试结束整棵删掉。 */
 function tempHome(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-agent-control-restart-'))
+  const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-plugin-besket-restart-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   return root
 }
@@ -63,8 +63,8 @@ function launchInput(overrides = {}) {
     env: { PATH: 'C:\\runtime', PORT: '3080' },
     oldPid: 4321,
     oldBootId: 'b-old',
-    statusUrl: 'http://127.0.0.1:3080/api/agent-control/restart/status',
-    logFile: 'C:\\home\\.dsh\\logs\\agent-control-restart-20260101-000000.log',
+    statusUrl: 'http://127.0.0.1:3080/api/besket/restart/status',
+    logFile: 'C:\\home\\.dsh\\logs\\besket-restart-20260101-000000.log',
     restartId: 'r-old',
     now: 1_700_000_000_000,
     ...overrides,
@@ -509,7 +509,7 @@ test('isStale：新鲜 / 过期 / createdAt 非法', () => {
 // ---------------------------------------------------------------------------
 
 test('状态文件：writePending → readPending 往返，目录会被建出来', (t) => {
-  const dir = path.join(tempHome(t), 'agent-control', 'restart')
+  const dir = path.join(tempHome(t), 'besket', 'restart')
   const entry = { restartId: 'r-1', state: PENDING_STATES.scheduled, reason: '装了新插件', createdAt: 1 }
 
   assert.equal(writePending(dir, entry), entry)
@@ -517,7 +517,7 @@ test('状态文件：writePending → readPending 往返，目录会被建出来
 })
 
 test('状态文件：默认权限收紧到仅当前用户（POSIX 上验 0o600）', (t) => {
-  const dir = path.join(tempHome(t), 'agent-control', 'restart')
+  const dir = path.join(tempHome(t), 'besket', 'restart')
   const file = path.join(dir, 'spec.json')
   writeJsonAtomic(file, { env: { PATH: 'x' } })
 
@@ -531,7 +531,7 @@ test('状态文件：默认权限收紧到仅当前用户（POSIX 上验 0o600�
 
 test('状态文件：坏 JSON / 非对象 / 读不到都返回 undefined，不抛', (t) => {
   const root = tempHome(t)
-  const dir = path.join(root, 'agent-control', 'restart')
+  const dir = path.join(root, 'besket', 'restart')
   mkdirSync(dir, { recursive: true })
 
   // 读不到
@@ -551,7 +551,7 @@ test('状态文件：坏 JSON / 非对象 / 读不到都返回 undefined，不�
 })
 
 test('状态文件：写入后目录里只剩目标文件，没有残留临时文件', (t) => {
-  const dir = path.join(tempHome(t), 'agent-control', 'restart')
+  const dir = path.join(tempHome(t), 'besket', 'restart')
 
   writePending(dir, { state: PENDING_STATES.helperStarted, createdAt: 1 })
   writeLast(dir, { restartId: 'r-1', ok: true })
@@ -561,7 +561,7 @@ test('状态文件：写入后目录里只剩目标文件，没有残留临时�
 })
 
 test('状态文件：原子写覆盖旧内容，写完之后读回来是新值', (t) => {
-  const dir = path.join(tempHome(t), 'agent-control', 'restart')
+  const dir = path.join(tempHome(t), 'besket', 'restart')
 
   writePending(dir, { state: PENDING_STATES.scheduled })
   writePending(dir, { state: PENDING_STATES.helperStarted })
@@ -572,7 +572,7 @@ test('状态文件：原子写覆盖旧内容，写完之后读回来是新值',
 })
 
 test('状态文件：writeJsonAtomic 拒绝不可序列化的值', (t) => {
-  const dir = path.join(tempHome(t), 'agent-control', 'restart')
+  const dir = path.join(tempHome(t), 'besket', 'restart')
 
   assert.throws(
     () => writeJsonAtomic(path.join(dir, 'x.json'), undefined),
@@ -585,7 +585,7 @@ test('状态文件：writeJsonAtomic 拒绝不可序列化的值', (t) => {
 })
 
 test('状态文件：clearPending 幂等，removeFile 同理', (t) => {
-  const dir = path.join(tempHome(t), 'agent-control', 'restart')
+  const dir = path.join(tempHome(t), 'besket', 'restart')
   const file = path.join(dir, 'pending.json')
 
   writePending(dir, { state: PENDING_STATES.scheduled, createdAt: 1 })
@@ -703,8 +703,8 @@ test('assertResumeNote：500 字符通过，501 字符拒绝，非字符串拒�
 // 路径与 id
 // ---------------------------------------------------------------------------
 
-test('restartDir：拼出 $DSH_HOME/agent-control/restart，dshHome 为空则拒绝', () => {
-  assert.equal(restartDir('C:\\home\\.dsh'), path.join('C:\\home\\.dsh', 'agent-control', 'restart'))
+test('restartDir：拼出 $DSH_HOME/besket/restart，dshHome 为空则拒绝', () => {
+  assert.equal(restartDir('C:\\home\\.dsh'), path.join('C:\\home\\.dsh', 'besket', 'restart'))
   for (const value of ['', '   ', undefined, null]) {
     assert.throws(
       () => restartDir(value),
@@ -718,7 +718,7 @@ test('restartLogFile：文件名用本地时间排成 yyyyMMdd-HHmmss', () => {
   const now = new Date(2026, 0, 2, 3, 4, 5).getTime()
   const file = restartLogFile('C:\\home\\.dsh', now)
 
-  assert.equal(file, path.join('C:\\home\\.dsh', 'logs', 'agent-control-restart-20260102-030405.log'))
+  assert.equal(file, path.join('C:\\home\\.dsh', 'logs', 'besket-restart-20260102-030405.log'))
   assert.throws(() => restartLogFile('', now), (error) => error.code === ERROR_CODES.restartUnsupported)
 })
 

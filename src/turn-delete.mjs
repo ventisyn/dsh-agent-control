@@ -6,7 +6,7 @@
  *
  *   compaction/start   { compactionId, turn: null }                    ← 独立事务（轮次之间）
  *   compaction/summary { compactionId, summary, shadowedRange, shadowedSeqs, shadowedTokenCount,
- *                        provider: 'dsh-agent-control', model: 'turn-delete' }
+ *                        provider: 'dsh-plugin-besket', model: 'turn-delete' }
  *   user/message       替换该轮区间；source = { kind: 'compact-checkpoint', compactionId }；
  *                      内容是一句「这里有一轮对话被用户删除了」的提示
  *   compaction/end     { compactionId, turn: null }
@@ -29,8 +29,19 @@ import { randomUUID } from 'node:crypto'
 import { ERROR_CODES, ControlError, turnBracket } from './shared.mjs'
 
 /** 删除事务在 compaction/summary 上的自有标记，供识别与诊断。 */
-export const DELETION_PROVIDER = 'dsh-agent-control'
+export const DELETION_PROVIDER = 'dsh-plugin-besket'
 export const DELETION_MODEL = 'turn-delete'
+
+/**
+ * 改名（dsh-agent-control → dsh-plugin-besket）之前写进日志的 provider。
+ * 只用于**识别**老日志，不再写入：旧会话里已经删过的轮次仍然要认得出，否则 /turns 会少报。
+ */
+export const LEGACY_DELETION_PROVIDERS = ['dsh-agent-control']
+
+/** 这条摘要的 provider 是不是本插件写下的（含改名前的旧值）。 */
+function isOwnDeletionProvider(provider) {
+  return provider === DELETION_PROVIDER || LEGACY_DELETION_PROVIDERS.includes(provider)
+}
 
 /** 替换进可见面的那句提示：模型看到的就是它（代替被删的整轮）。 */
 export const DELETION_NOTICE = '[此处原有一轮对话，已被用户删除；其内容不再提供。]'
@@ -63,7 +74,7 @@ export function isTurnDeleteEvent(event) {
  */
 export function isTurnDeletionSummary(event) {
   return event?.type === 'compaction/summary'
-    && event.data?.provider === DELETION_PROVIDER
+    && isOwnDeletionProvider(event.data?.provider)
     && event.data?.model === DELETION_MODEL
 }
 

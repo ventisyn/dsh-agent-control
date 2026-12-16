@@ -31,10 +31,10 @@ import { pathToFileURL } from 'node:url';
 const LOG_BASENAME = 'session.v4.jsonl.zstd';
 const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 /** v1.0.0 旧墓碑的识别特征（只用于识别老日志；这种墓碑会让会话重启后打不开，见坑 ⑪） */
-const TOMBSTONE_PROVIDER = 'dsh-agent-control';
+const TOMBSTONE_PROVIDER = 'dsh-plugin-besket';
 const TOMBSTONE_MODEL = 'turn-tombstone';
 /** 现行删除事务的识别特征：写在 compaction/summary 上（src/turn-delete.mjs 的 DELETION_*） */
-const DELETION_PROVIDER = 'dsh-agent-control';
+const DELETION_PROVIDER = 'dsh-plugin-besket';
 const DELETION_MODEL = 'turn-delete';
 
 // ---------------------------------------------------------------- 解压与解析
@@ -321,7 +321,7 @@ export function formatReport(r) {
   L.push(`事件 ${r.counts.events} 条（seq 0..${r.counts.maxSeq}）| 表面可见 ${r.counts.visible} 条 | 删除事务 ${r.counts.deletions} 笔 | 旧墓碑 ${r.counts.tombstones} 条`);
 
   L.push('');
-  L.push('=== 删除事务（compaction/summary，provider=dsh-agent-control / model=turn-delete）===');
+  L.push('=== 删除事务（compaction/summary，provider=dsh-plugin-besket / model=turn-delete）===');
   if (r.deletions.length === 0) L.push('  （无）');
   for (const d of r.deletions) {
     const seqs = d.shadowedSeqs ?? [];
@@ -330,7 +330,7 @@ export function formatReport(r) {
   }
 
   L.push('');
-  L.push('=== 旧墓碑（v1.0.0 写法，只认 provider=dsh-agent-control / model=turn-tombstone）===');
+  L.push('=== 旧墓碑（v1.0.0 写法，只认 provider=dsh-plugin-besket / model=turn-tombstone）===');
   if (r.tombstones.length === 0) L.push('  （无：这个会话没被本插件删过轮次）');
   for (const t of r.tombstones) {
     const op = t.surfaceOp ?? {};

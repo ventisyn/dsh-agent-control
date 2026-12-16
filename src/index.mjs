@@ -1,16 +1,16 @@
 /**
- * dsh-agent-control — host 端插件入口（core 行）。
+ * dsh-plugin-besket — host 端插件入口（core 行）。
  *
  * 「一行一个组件」：插件列表里本插件下有六行——这一行（core）+ 五个组件行
- * （`agent-control-session` / `agent-control-turn` / `agent-control-restart` /
- * `agent-control-notify` / `agent-control-cost`，见 `cordis.patch.yml`）。这一行负责：
+ * （`besket-session` / `besket-turn` / `besket-restart` /
+ * `besket-notify` / `besket-cost`，见 `cordis.patch.yml`）。这一行负责：
  *
  *   1. **客户端 bundle 的交付**（`dsh.client.platform = web` + `exports["./client"]` 是声明层；
  *      这一行保证插件装进来时界面入口就位）；
  *   2. **启动清理** `pruneOrphanArchives()`：删会话时留下的那条归档标记在实例重启后成了孤儿，
  *      这里把它收干净；
  *   3. **「按行构建各功能」的接线**：五个组件的接线都只有一份实现（`./host-wiring.mjs`），
- *      这一行在**那个组件没有自己那一行**时用它把组件装上——旧 profile 只有一行 `agent-control`
+ *      这一行在**那个组件没有自己那一行**时用它把组件装上——旧 profile 只有一行 `besket`
  *      时行为与以前完全一致（全部功能启用）；而某个组件行存在（哪怕被关掉）时由那一行说了算，
  *      否则插件列表里的开关不起作用（关掉的行 loader 根本不会 apply，见 `host-wiring.mjs` 的
  *      `hasOwnRow`）。子插件行调用的也是同一份接线，所以不存在两份会漂移的注册代码。
@@ -54,7 +54,7 @@ export const inject = hostInject
 /**
  * 这一行（core）的入口：提供本体服务、把「没有自己那一行」的组件装上，然后做启动清理。
  *
- * **本体服务**（`agentControlCore`）是五个组件行 `inject` 的依赖，也是"总闸"：关掉本行，
+ * **本体服务**（`besketCore`）是五个组件行 `inject` 的依赖，也是"总闸"：关掉本行，
  * 那五个 fiber 停在 pending，界面会如实显示它们未运行。
  *
  * 五个组件行的接线函数是**同一份实现**（`./host-wiring.mjs`）：

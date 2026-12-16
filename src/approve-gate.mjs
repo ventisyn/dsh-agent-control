@@ -1,5 +1,5 @@
 /**
- * 自动审批门控（`agent-control-approve` 行）的纯逻辑。
+ * 自动审批门控（`besket-approve` 行）的纯逻辑。
  *
  * 这里不 import cordis、不碰 IO：判定管道、规则匹配、指纹与学习状态都在这里，
  * 用假对象就能离线测。真正的接线在 host-wiring.mjs 的 applyApproveFeature，行入口是

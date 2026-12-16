@@ -1,4 +1,4 @@
-# 计划：为 dsh-agent-control 增加「无缝热重启」
+# 计划：为 dsh-plugin-besket 增加「无缝热重启」
 
 > **M0 已完成**（2026-10-05）：S2 / S3 / S4 / S6 已在真机验证，S1 **部分**验证（DSHL 托管的实例未测），S5 未验证。
 > 逐项证据见 **`docs/SPIKE-hot-restart.md`**。据 M0 结论对本文的修订（下方正文未逐句改写，以这四条为准）：
@@ -71,7 +71,7 @@
 辅助进程（独立于旧进程）：
  等旧 pid 退出（≤30s；超时后硬杀）→ 等端口释放（≤15s）
  → 用重放的启动规格 spawn 新 dsh（stdio 重定向到日志文件）
- → 轮询 GET /api/agent-control/restart/status，等到 bootId ≠ 旧 bootId（≤90s）
+ → 轮询 GET /api/besket/restart/status，等到 bootId ≠ 旧 bootId（≤90s）
  → 写 last.json {restartId, ok, newPid, durationMs, logFile, degraded?} → 退出
 
 新进程（插件 apply 内，应用就绪后）：
@@ -113,7 +113,7 @@
 - 失败输出：错误码 + 一句可操作的话（例如 `RESTART_BLOCKED`：「另有 2 个会话在运行：<标题>…；待其结束后再试」）。**错误文本是模型读的，必须告诉它下一步怎么办。**
 - 仅根 agent 可用；子代理调用 → 拒绝（`RESTART_FORBIDDEN`）。
 
-### 3.2 HTTP（新增，前缀沿用 `/api/agent-control`）
+### 3.2 HTTP（新增，前缀沿用 `/api/besket`）
 
 ```
 GET  /restart/status
@@ -138,7 +138,7 @@ POST /restart            body: { reason?: string, force?: boolean }
 
 ### 3.3 安全（必做，验收会专项检查）
 
-- `POST /restart` 必须：`Content-Type: application/json`；`Origin` 存在时其 host 必须等于 `Host` 头；缺失 `Origin` 且缺失自定义头 `x-dsh-agent-control: 1` → 拒绝。优先复用公开的 `ctx.connection.requestRejection(...)`（若签名合适，S3 核对），否则自行实现上述校验。
+- `POST /restart` 必须：`Content-Type: application/json`；`Origin` 存在时其 host 必须等于 `Host` 头；缺失 `Origin` 且缺失自定义头 `x-dsh-plugin-besket: 1` → 拒绝。优先复用公开的 `ctx.connection.requestRejection(...)`（若签名合适，S3 核对），否则自行实现上述校验。
 - 请求体上限沿用 64 KiB；`reason` 长度、`force` 类型严格校验。
 - 辅助进程的启动规格只来自**本插件写的 spec 文件**（用户私有目录），不接受 HTTP 传入的命令。
 - 不记录环境变量内容到日志（env 只用于传给新进程，日志只记变量**名数量**）。
@@ -151,14 +151,14 @@ POST /restart            body: { reason?: string, force?: boolean }
 
 ### 3.5 持久化（对 AGENTS.md 3.8「不落数据文件」的**受控例外**）
 
-目录：`$DSH_HOME/agent-control/restart/`（新增）。
+目录：`$DSH_HOME/besket/restart/`（新增）。
 
 | 文件 | 内容 | 写入方 |
 | --- | --- | --- |
 | `pending.json` | 第 2.1 节的待办（原子写：写临时文件再 rename） | 旧进程；新进程消费后删除 |
 | `spec.json` | 启动规格：`execPath`、`execArgv`、`argv.slice(1)`、`cwd`、`env`、`oldPid`、`port` | 旧进程 |
 | `last.json` | 最近一次结果（给设置页展示） | 辅助进程 / 新进程 |
-| `../logs/agent-control-restart-<时间戳>.log`（实际放 `$DSH_HOME/logs/`） | 新进程 stdout/stderr | 辅助进程 |
+| `../logs/besket-restart-<时间戳>.log`（实际放 `$DSH_HOME/logs/`） | 新进程 stdout/stderr | 辅助进程 |
 
 `spec.json` 含 env，**文件权限仅当前用户**；用完即删。**必须同步更新 AGENTS.md 3.8**，写明这是唯一的例外及原因。
 
@@ -205,8 +205,8 @@ POST /restart            body: { reason?: string, force?: boolean }
 - **验收**：`npm test` 的等价直跑全绿；`/restart/status` 在备用实例上返回正确形状。
 
 ### M4 设置页 UI：`client.js`
-- 槽位：`settings.section`（`list` 种类，必填 `id`，建议 `id: agent-control-restart`；**先用 `Slots.listSubTree` 且 `input={"root":"settings.section"}` 现查注册形状与 owner props**，不要照抄本文）。
-- 内容（自上而下）：① 运行状态（版本、pid、已运行时长、端口、bootId 简写）；② 阻塞提示（几个会话/任务在忙，列标题）；③ 主按钮「重启 DSH」（危险态，沿用原生 `Button` 变体）+ 确认弹窗（复用现有 `DeleteDialog` 的事件通信模式 `dsh-agent-control:request-*`，**别另起第二个弹窗宿主**）；④ 「最近一次重启」卡片（时间、来源 模型/用户、原因、耗时、续作结果）；⑤ 进度态机：`idle → confirming → requested → shutting-down → starting → reconnecting → done | failed`。
+- 槽位：`settings.section`（`list` 种类，必填 `id`，建议 `id: besket-restart`；**先用 `Slots.listSubTree` 且 `input={"root":"settings.section"}` 现查注册形状与 owner props**，不要照抄本文）。
+- 内容（自上而下）：① 运行状态（版本、pid、已运行时长、端口、bootId 简写）；② 阻塞提示（几个会话/任务在忙，列标题）；③ 主按钮「重启 DSH」（危险态，沿用原生 `Button` 变体）+ 确认弹窗（复用现有 `DeleteDialog` 的事件通信模式 `dsh-plugin-besket:request-*`，**别另起第二个弹窗宿主**）；④ 「最近一次重启」卡片（时间、来源 模型/用户、原因、耗时、续作结果）；⑤ 进度态机：`idle → confirming → requested → shutting-down → starting → reconnecting → done | failed`。
 - 浮层：重启期间用 `shell.overlay` 里的非阻塞横幅，不盖住整页。
 - **风格对齐 DSH（硬要求）**：只用 DSH token（`--dsw-alias-*` / `--dsh-*`）；度量与 token 抄已装原生组件库 CSS（`dsh-client-ui-primitives` 的 `settings-form/fields.module.css`、`Button.module.css`、`Input.module.css`），**不要靠 `Theme.listTokens` 定名**（AGENTS.md 坑 ⑤）；与现有设置页（如语言/外观行）并排对照间距、字号、行高、分隔线、悬停/禁用/焦点态；明暗两套主题都要看。拿不到的原语一律在 try/catch 里降级（AGENTS.md 3.7）。
 - 文案中文；重启期间按钮禁用并显示进度，不允许重复提交。

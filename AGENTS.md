@@ -1,6 +1,6 @@
 # AGENTS.md
 
-思考用简体中文。本文件是 `dsh-agent-control` 的操作手册：每次对话整份注入，只放每次都要用的定位、红线、流程与命令；机制全文在 [docs/CONTRACT.md](docs/CONTRACT.md)，踩过的坑在 [docs/PITFALLS.md](docs/PITFALLS.md)，发布细则在 [docs/RELEASING.md](docs/RELEASING.md)。宿主注入上限 65536 字节，超了整份不发；本文件硬上限 70 KB，目标 50 KB 以内。
+思考用简体中文。本文件是 `dsh-plugin-besket` 的操作手册：每次对话整份注入，只放每次都要用的定位、红线、流程与命令；机制全文在 [docs/CONTRACT.md](docs/CONTRACT.md)，踩过的坑在 [docs/PITFALLS.md](docs/PITFALLS.md)，发布细则在 [docs/RELEASING.md](docs/RELEASING.md)。宿主注入上限 65536 字节，超了整份不发；本文件硬上限 70 KB，目标 50 KB 以内。
 
 **典型失败模式是静默降级**：不报错、路由全部 200，但没干活（删除返回成功东西还在、按钮点了没反应），或者换个 harness 版本后插件照常加载、只是永远不生效。只过语法检查不算完成，按第 6 节实测。
 
@@ -14,7 +14,7 @@
 
 ## 2. 项目地图
 
-`dsh-agent-control` 是 DSH 的持久插件：把三件破坏性操作收进一个插件，共用一套确认与失败语义；另有两个浏览器端只读组件行（任务完成提醒、每轮花费）。它只用 DSH 的公开 API，不 fork、不 vendoring、不复制第三方插件源码。
+`dsh-plugin-besket` 是 DSH 的持久插件：把三件破坏性操作收进一个插件，共用一套确认与失败语义；另有两个浏览器端只读组件行（任务完成提醒、每轮花费）。它只用 DSH 的公开 API，不 fork、不 vendoring、不复制第三方插件源码。
 
 - **会话级**：列会话、把会话连同磁盘目录与工作区记账一起删掉
 - **轮次级**：从模型可见上下文里移除一轮对话（会话、后面的轮次、append-only 日志都保留）
@@ -48,6 +48,7 @@
 | 任务完成的系统通知（`notify` 行里的子开关） | `0.2.2-rc.1-v1.5.0` |
 | 每轮花费（`cost` 行） | `0.2.2-rc.1-v1.4.0` |
 | 自动审批门控（`approve` 行） | `0.3.0-rc.3-v1.7.0` |
+| 改名 `dsh-plugin-besket`（`/api/besket`、`besket*` 行 id、`window.__dshBesket`） | `0.3.0-rc.3-v2.0.0` |
 | `DELETE_FAILED` 的真实渲染 | 未验证，见 `docs/VERIFY-*` 的「仍然未验证」 |
 
 ## 3. 关键机制与契约要点
@@ -102,30 +103,30 @@ DSH 没有「删除会话」的公开 API：公开面只有 `create` / `prepare`
 
 ### 3.4 确认与提示
 
-四类操作（删会话、删轮次、重启、关闭）共用 `shell.overlay` 里的 `DeleteDialog`，底层是原生 `RiskConfirmation`。弹窗写清目标和后果，要求显式勾选，没有「记住我的选择」，没有一键批量。按钮只派发目标（自定义事件 `dsh-agent-control:request-delete`），弹窗统一监听，所以不会出现两个弹窗抢同一个事件。
+四类操作（删会话、删轮次、重启、关闭）共用 `shell.overlay` 里的 `DeleteDialog`，底层是原生 `RiskConfirmation`。弹窗写清目标和后果，要求显式勾选，没有「记住我的选择」，没有一键批量。按钮只派发目标（自定义事件 `dsh-plugin-besket:request-delete`），弹窗统一监听，所以不会出现两个弹窗抢同一个事件。
 
 - 会话删除在确认时再查一次列表，目标不在就直说；host 端独立校验一次，不信任前端。
 - 删除失败且错误码是 `TARGET_NOT_FOUND` 时也要刷新列表，否则那一行会一直挂着。
-- 会话行「…」菜单的「删除会话…」**不是** `sidebar.workspaces.session.menu.item` 槽位行：0.3.0-rc.3 起官方「归档会话」是 `afterContent` 的菜单页脚项（order 600），旧槽位行全渲染在页脚之前、order 再大也排不到它下面。改由 `ctx.contextMenus.register` 贡献（`afterContent: true`，order 700），图标注册在 `contextMenu.icon` keyed 槽位（key `agent-control.delete`）。
+- 会话行「…」菜单的「删除会话…」**不是** `sidebar.workspaces.session.menu.item` 槽位行：0.3.0-rc.3 起官方「归档会话」是 `afterContent` 的菜单页脚项（order 600），旧槽位行全渲染在页脚之前、order 再大也排不到它下面。改由 `ctx.contextMenus.register` 贡献（`afterContent: true`，order 700），图标注册在 `contextMenu.icon` keyed 槽位（key `besket.delete`）。
 
 ### 3.5 HTTP 接口
 
 ```
-GET  /api/agent-control/sessions            # { ok, sessions: [{ sessionId, workspaceTitle, cwd, running, live, removable, reasons }] }
-GET  /api/agent-control/turns?sessionId=    # { ok, sessionId, turns: number[] }，只有活动会话可读，未打开 → TARGET_NOT_FOUND
-GET  /api/agent-control/session/status      # 组件探针，只读
-GET  /api/agent-control/turn/status         # 组件探针，只读
-GET  /api/agent-control/notify/status       # 任务完成提醒组件的探针，只读；这一行只有这一条路由
-GET  /api/agent-control/cost/status         # 每轮花费组件的探针，只读；这一行只有这一条路由
-POST /api/agent-control/session/delete      # { sessionId }
-POST /api/agent-control/turn/delete         # { sessionId, assistantMessageId }
-GET  /api/agent-control/restart/status      # 重启状态 + 辅助进程就绪探针 + 重启组件探针，auth: anonymous（辅助进程没有凭据）
-POST /api/agent-control/restart             # { reason?, force? } → 202
-POST /api/agent-control/shutdown            # {} → 202，只有界面入口，没有模型工具
+GET  /api/besket/sessions            # { ok, sessions: [{ sessionId, workspaceTitle, cwd, running, live, removable, reasons }] }
+GET  /api/besket/turns?sessionId=    # { ok, sessionId, turns: number[] }，只有活动会话可读，未打开 → TARGET_NOT_FOUND
+GET  /api/besket/session/status      # 组件探针，只读
+GET  /api/besket/turn/status         # 组件探针，只读
+GET  /api/besket/notify/status       # 任务完成提醒组件的探针，只读；这一行只有这一条路由
+GET  /api/besket/cost/status         # 每轮花费组件的探针，只读；这一行只有这一条路由
+POST /api/besket/session/delete      # { sessionId }
+POST /api/besket/turn/delete         # { sessionId, assistantMessageId }
+GET  /api/besket/restart/status      # 重启状态 + 辅助进程就绪探针 + 重启组件探针，auth: anonymous（辅助进程没有凭据）
+POST /api/besket/restart             # { reason?, force? } → 202
+POST /api/besket/shutdown            # {} → 202，只有界面入口，没有模型工具
 ```
 
 - 失败一律 `{ ok: false, error: { code, message } }`，状态码 400 / 403 / 404 / 409 / 423 / 429 / 501。
-- 宿主准入（0.3.0-rc.3 起）：WebServer 路由的 `auth` 默认为 `required`（要已认证的 Peer），`connection.requestRejection` 已移除。四个 POST 路由在宿主准入之后仍过 `assertTrustedJsonRequest`：本插件自己的同源 Origin / 自定义头 `x-dsh-agent-control: 1` 兜底，再要求 JSON content-type。请求体必须校验字段、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、首字符是字母或数字、拒绝 `..`）与 64 KiB 上限——不校验的话 `.` 或 `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉。
+- 宿主准入（0.3.0-rc.3 起）：WebServer 路由的 `auth` 默认为 `required`（要已认证的 Peer），`connection.requestRejection` 已移除。四个 POST 路由在宿主准入之后仍过 `assertTrustedJsonRequest`：本插件自己的同源 Origin / 自定义头 `x-dsh-plugin-besket: 1` 兜底，再要求 JSON content-type。请求体必须校验字段、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、首字符是字母或数字、拒绝 `..`）与 64 KiB 上限——不校验的话 `.` 或 `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉。
 - ⚠️ `GET /restart/status` 必须显式 `auth: 'anonymous'`：辅助进程拿它当就绪探针，没有浏览器凭据，默认 `required` 会 401 掉它、重启就永远等不到「就绪」。其余路由不覆盖 `auth`（宿主默认 required）。
 - 错误码：`TARGET_NOT_FOUND` / `TURN_NOT_CLOSED` / `TURN_COMPACTED` / `AGENT_BUSY` / `DELETE_FAILED` / `REQUEST_DENIED` / `RESTART_*` / `SHUTDOWN_*`。`DELETE_FAILED` 必须单独存在：把未知异常都归成 `AGENT_BUSY`，每次兼容性故障都会显示成「任务正在运行，请结束后再删除」。
 - 路由注册要把 disposer 返回出去（`ctx.effect(() => ctx.webServer.register({...}))`）：`register` 对重复 `(kind, path)` 会抛错。`/restart` 的三重校验与 `/shutdown` 的响应顺序见 [docs/CONTRACT.md](docs/CONTRACT.md) 第 1 节。
@@ -140,14 +141,14 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 
 ### 3.7 加载期的命脉：别让一个 import 弄死整个插件
 
-本插件跑在别人的进程里，裸模块能不能解析取决于宿主 loader。顶层静态 import 解析失败，整个插件消失：host 模块加载失败 → 路由全 404 → 界面什么都不出现。所以 host 端不 import 任何 `@deepseek-ai/*`，只用 Node 内置模块与 `ctx` 上的服务；客户端每次 `require` 解构出来的东西都假定可能不存在，包在 try/catch 里并准备兜底。排障抓手：`window.__dshAgentControl.usingNativePrimitives()`、`.features()`、`.apply`。
+本插件跑在别人的进程里，裸模块能不能解析取决于宿主 loader。顶层静态 import 解析失败，整个插件消失：host 模块加载失败 → 路由全 404 → 界面什么都不出现。所以 host 端不 import 任何 `@deepseek-ai/*`，只用 Node 内置模块与 `ctx` 上的服务；客户端每次 `require` 解构出来的东西都假定可能不存在，包在 try/catch 里并准备兜底。排障抓手：`window.__dshBesket.usingNativePrimitives()`、`.features()`、`.apply`。
 - **客户端 inject 要列全**（0.3.0-rc.3 起 Cordis 拒绝未声明的跨服务属性读取）：读 `ctx.uiSession.sessionStatus` 要同时声明 `uiSession` 与 `uiSession.sessionStatus`，否则抛 `cannot get property "uiSession.sessionStatus" without inject` → async apply 被拒 → 已注册的槽位随 fiber 一起被拆（现象：设置页三节时有时无）。客户端 inject 是 `['slots', 'uiSession', 'uiSession.sessionStatus']`。
 
 ### 3.8 数据与运行环境
 
-插件自己不落数据文件：没有配置、没有审计日志、没有缓存。唯一的持久事实是写进会话日志的删除事务。浏览器端提醒与花费的设置存在 `localStorage`（键 `dsh-agent-control:observe`，notify 与 cost 两行共用一份），不进 profile、不写磁盘，换浏览器即回到默认值。
+插件自己不落数据文件：没有配置、没有审计日志、没有缓存。唯一的持久事实是写进会话日志的删除事务。浏览器端提醒与花费的设置存在 `localStorage`（键 `dsh-plugin-besket:observe`，notify 与 cost 两行共用一份），不进 profile、不写磁盘，换浏览器即回到默认值。
 
-唯一的受控例外是热重启的交接文件 `$DSH_HOME/agent-control/restart/`：`pending.json` 读一次就删，`spec.json`（含 env，权限仅当前用户，env 值绝不写进日志）启动后删，`last.json` 留给设置页；新进程的 stdout/stderr 写到 `$DSH_HOME/logs/agent-control-restart-<时间戳>.log`。不要再往这个目录加东西。
+唯一的受控例外是热重启的交接文件 `$DSH_HOME/besket/restart/`：`pending.json` 读一次就删，`spec.json`（含 env，权限仅当前用户，env 值绝不写进日志）启动后删，`last.json` 留给设置页；新进程的 stdout/stderr 写到 `$DSH_HOME/logs/besket-restart-<时间戳>.log`。不要再往这个目录加东西。
 
 ### 3.9 热重启与关闭实例
 
@@ -165,13 +166,13 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 
 ### 3.10 组件级开关（七行结构）
 
-插件列表里本插件下有七行：core（`agent-control`）加六个组件行（`agent-control-session` / `-turn` / `-restart` / `-notify` / `-cost` / `-approve`）。右侧开关调用宿主的 `pluginManager/setPluginEnabled(entryId, enabled)`，宿主把那一行标成 `disabled` 写进 profile 的 patch，重启实例后生效。
+插件列表里本插件下有七行：core（`besket`）加六个组件行（`besket-session` / `-turn` / `-restart` / `-notify` / `-cost` / `-approve`）。右侧开关调用宿主的 `pluginManager/setPluginEnabled(entryId, enabled)`，宿主把那一行标成 `disabled` 写进 profile 的 patch，重启实例后生效。
 
-- 开关是**两级**的：主行是总闸，六个组件行是分闸。主行 `provide` 出本体服务 `agentControlCore`，组件行 `inject` 它——主行被关掉时服务不存在，组件行的 fiber 停在 `pending`，一个路由都不会注册；宿主自己的 inventory 把 pending 如实报给界面，不会显示成运行中。
+- 开关是**两级**的：主行是总闸，六个组件行是分闸。主行 `provide` 出本体服务 `besketCore`，组件行 `inject` 它——主行被关掉时服务不存在，组件行的 fiber 停在 `pending`，一个路由都不会注册；宿主自己的 inventory 把 pending 如实报给界面，不会显示成运行中。
 - 为什么用服务依赖而不是进程内的布尔标志：loader 用 `Promise.all` 并发创建各行，谁先 `apply` 没有保证，靠顺序的写法会随机失败。服务依赖是 cordis 与官方插件的标准做法。
 - 代价：组件行**不能再单独加载**（依赖是硬的）。旧配置（只有主行）不受影响，那条路是主行代装。
 - 被禁用的行，loader 不调用它的 `apply`。所以关掉一个组件 = 那段接线从未执行，而不是装上了再关。
-- 谁负责注册：行树里有 `dsh-agent-control/<组件>` 这一行，就由那一行负责；没有那一行，由主入口代装。
+- 谁负责注册：行树里有 `dsh-plugin-besket/<组件>` 这一行，就由那一行负责；没有那一行，由主入口代装。
 - 六个组件的接线只有一份实现：`src/host-wiring.mjs` 的 `applySessionFeature` / `applyTurnFeature` / `applyRestartFeature` / `applyNotifyFeature` / `applyCostFeature` / `applyApproveFeature`。进程内的认领表挡住重复注册，认领随 `ctx.effect` 清理释放。
 - 客户端先探测、后注册：槽位一旦注册不能在运行中卸载，探不到就不注册对应槽位——宁可少一个按钮，也不留一个点了报错的按钮。
 - `approval` 按「自己那一行 > 回退 > 主行」取一份，不要合并几份，否则主行的旧值会盖掉子行的选择。`config.enabled: false` 也能关一个组件，只有明确的 `false` 才算关。
@@ -181,23 +182,23 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 
 ### 3.11 任务完成提醒（notify 行）
 
-`observe` 只是提醒与花费的**内部统称**（`localStorage` 键 `dsh-agent-control:observe`、排障抓手 `window.__dshAgentControl.observe`），插件列表里没有叫 observe 的行：提醒与花费是两个独立组件行，各占一个开关、各受主行总闸约束。
+`observe` 只是提醒与花费的**内部统称**（`localStorage` 键 `dsh-plugin-besket:observe`、排障抓手 `window.__dshBesket.observe`），插件列表里没有叫 observe 的行：提醒与花费是两个独立组件行，各占一个开关、各受主行总闸约束。
 
-- **host 端只有一条只读探针** `GET /api/agent-control/notify/status`：没有 POST 路由、没有请求体、没有模型工具。探针只用来让客户端判断这一行开没开；关掉这一行时路由不存在，客户端就不订阅完成事件、也不注册设置页那一节。
+- **host 端只有一条只读探针** `GET /api/besket/notify/status`：没有 POST 路由、没有请求体、没有模型工具。探针只用来让客户端判断这一行开没开；关掉这一行时路由不存在，客户端就不订阅完成事件、也不注册设置页那一节。
 - **判据是 `running` 的 true → false 边沿**：订阅 `uiSession.sessionStatus`，首次快照（页面刚打开）不算完成，重复快照也不会重复响；子代理会话不响；提醒范围可以限定为「仅当前会话」。一次快照最多响一声，系统通知则按会话各弹一条。
 - **两个子开关互相独立**：铃声（`chime` / `sound` / `volume`）与系统通知（`systemNotify`，默认 `false`）分别判定，只开一个就只做一半、都关就安静完成；`scope=current` 与「子代理会话不提醒」对两者同时生效。
-- **系统通知是纯客户端 `Notification` API**：不调 PowerShell / osascript，网页版与桌面版同一份代码。通知形状：title「任务完成」、body 是会话标题（拿不到时用「一轮回复已经结束」）、`silent: true`（声音归铃声）、`tag` 按会话固定（`dsh-agent-control:<sessionId>`，同一会话重复完成是替换）；点击通知聚焦窗口并调用 `uiWorkspace.openSession(sessionId)` 回到该会话。**顺序是先响铃、再弹窗**：系统通知自身也可能带提示音，所以通知延迟约 600ms 再弹出，两个声音错开；测试按钮走同一条路径，排障抓手 `observe.setNotificationDelay(ms)` 可以把延迟调成 0。
+- **系统通知是纯客户端 `Notification` API**：不调 PowerShell / osascript，网页版与桌面版同一份代码。通知形状：title「任务完成」、body 是会话标题（拿不到时用「一轮回复已经结束」）、`silent: true`（声音归铃声）、`tag` 按会话固定（`dsh-plugin-besket:<sessionId>`，同一会话重复完成是替换）；点击通知聚焦窗口并调用 `uiWorkspace.openSession(sessionId)` 回到该会话。**顺序是先响铃、再弹窗**：系统通知自身也可能带提示音，所以通知延迟约 600ms 再弹出，两个声音错开；测试按钮走同一条路径，排障抓手 `observe.setNotificationDelay(ms)` 可以把延迟调成 0。
 - **权限只从用户手势发起**：只有设置页「系统通知」行的复选框 `onChange` 与「测试通知」按钮会调 `requestNotificationPermission()`；完成边沿只读 `Notification.permission`，绝不主动弹授权框。没授权就不弹、不报错。
 - **排障抓手**：`observe.systemNotify` 给出 `{ supported, permission, request, show }`；`observe.stats()` 是 `{ chimes, notifications }`，两个计数各自递增，用来判断完成边沿到底触发了哪一半。界面文案在 `client.js` 内嵌 `MESSAGES` 的 `notify.system.*`，`locale/notify/{zh,en}.json` 的 `meta.description` 同步。
 - **音效现场合成**：三音 / 单音 / 钟声 / 不响，音量可调，全部用 Web Audio 合成，不下载音频文件。浏览器要求页面先被点过一次才允许出声；音频上下文起不来时铃声静默降级，不抛错、不影响其它功能。
-- **设置页一节**「任务完成提醒」注册在 `settings.section`，order 510。这一节有铃声开关 / 音效 / 试听 / 音量 / 提醒范围，以及「系统通知」行（复选框 + 权限状态 + 「测试通知」按钮；只有环境确实没有 `Notification` 时按钮才禁用，点击时实时读 / 请求权限并在行内显示结果，权限状态在窗口重新获得焦点时同步）。偏好存在 `localStorage` 的 `dsh-agent-control:observe` 键里，与 cost 行共用一份设置对象，但界面分成两节；`normalizeObservePrefs` 只认 `source.systemNotify === true`，缺字段一律按 `false`。
+- **设置页一节**「任务完成提醒」注册在 `settings.section`，order 510。这一节有铃声开关 / 音效 / 试听 / 音量 / 提醒范围，以及「系统通知」行（复选框 + 权限状态 + 「测试通知」按钮；只有环境确实没有 `Notification` 时按钮才禁用，点击时实时读 / 请求权限并在行内显示结果，权限状态在窗口重新获得焦点时同步）。偏好存在 `localStorage` 的 `dsh-plugin-besket:observe` 键里，与 cost 行共用一份设置对象，但界面分成两节；`normalizeObservePrefs` 只认 `source.systemNotify === true`，缺字段一律按 `false`。
 - 关掉这一行 = 不订阅完成事件、不响铃、不弹系统通知、也不注册这一节；花费徽章与「每轮花费」那一节照常。
 
 ### 3.12 每轮花费（cost 行）
 
-`agent-control-cost` 行只承载「每轮回复下方显示这一轮估算花了多少钱」，不改变实例状态。
+`besket-cost` 行只承载「每轮回复下方显示这一轮估算花了多少钱」，不改变实例状态。
 
-- **host 端只有一条只读探针** `GET /api/agent-control/cost/status`：没有 POST 路由、没有模型工具。关掉这一行时路由不存在，客户端就不注册花费徽章、也不注册设置页那一节。
+- **host 端只有一条只读探针** `GET /api/besket/cost/status`：没有 POST 路由、没有模型工具。关掉这一行时路由不存在，客户端就不注册花费徽章、也不注册设置页那一节。
 - **数据来源**：Chat 发布在 `conversation.chat.turnTail` 槽位上的 `turn-tail.tokenUsage`（`uncachedInputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens` 与 `routes`），乘一份价目表；金额显示在每轮回复下方（小于 1 元保留四位）。拿不到用量、或模型不在价目表里 → 显示「—」，不猜价格。
 - **峰谷按北京时间工作日判定**：周一至周五 09:00–12:00、14:00–18:00 是高峰，其余时段（含周末）按空闲价。节假日没有公开的机器可读日历，按工作日算，所以节假日会高估一倍；时区信息拿不到时也按高峰。宁可高估也不要低估。
 - **价目表两套**：provider 级内置 DeepSeek 官方公开价（`deepseek-flash` 高峰 输入 2 / 缓存命中 0.04 / 输出 8，空闲减半；`deepseek-v4-pro` 高峰 9 / 0.3 / 27，空闲减半；`cacheWrite` 记 0）；模型级美元价覆盖 OpenAI / Anthropic / Google / xAI / DeepSeek 常见模型，按归一化模型名匹配（去掉 provider 前缀、点号换横线、去日期与 `-latest` 后缀），所以 OpenRouter 的 `provider/model` 也能算。设置页可以用 JSON 覆盖或补充；未知模型显示「—」，悬停给出 token 用量与「填价格」提示。
@@ -207,7 +208,7 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 
 ### 3.13 自动审批门控（approve 行）
 
-`agent-control-approve` 行挂在 DSH 的 `approval/request` 瀑布最前面（`ctx.on(..., { prepend: true })`）：
+`besket-approve` 行挂在 DSH 的 `approval/request` 瀑布最前面（`ctx.on(..., { prepend: true })`）：
 **只有会话当前权限预设是 `auto-approve`** 时才接管，其余一律 `next()`。纯逻辑在 `src/approve-gate.mjs`（可离线测），
 接线是 host-wiring 的 `applyApproveFeature`，行入口 `src/approve-plugin.mjs`。
 
@@ -216,14 +217,14 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 - fail-safe：判定超时 / 失败 / 输出解析不了 / 任何异常 → `next()` 交还人工。
 - 学习：人工批准 `neutral` 每次计数 +1；到 `confirmThreshold`（默认 3）且理由指纹一致 → 自动放行并沉淀 `allowRules`；
   被拒 → 加 `denyRules`（带指纹，命中即在判定之前转人工）。
-- 数据在 `$DSH_HOME/agent-control/approval/`：`config.json`（规则，每次请求读盘 = 热改）/ `learning.json` / `audit.log`。
+- 数据在 `$DSH_HOME/besket/approval/`：`config.json`（规则，每次请求读盘 = 热改）/ `learning.json` / `audit.log`。
 - 判定模型：`config.json` 的 `judgeModel`（`provider/model` 钉死；空 = 跟随 `agentDefaultModel.currentSelection()`；
   再兜底 `deepseek-official/deepseek-flash`），走 `ctx.llm.stream`，`AbortSignal.timeout(judgeTimeoutMs)`。
 - 预设自举：`ensureApprovePreset(ctx)` 用 `profileContext.patchPath`；patch 里**没有** `permission` 行才追加 presets 块
   （含默认的两个预设，因为 `config` 是整行替换）。已经有一块 `permission` 行 → `manual-required`，不碰。写完要重启才生效。
-- 路由：`GET /api/agent-control/approve/status`（探针 + 状态摘要）、`POST /api/agent-control/approve/config`（只认 `{ enabled: boolean }`，
+- 路由：`GET /api/besket/approve/status`（探针 + 状态摘要）、`POST /api/besket/approve/config`（只认 `{ enabled: boolean }`，
   走 `assertTrustedJsonRequest` 同一道可信校验）。
-- 设置页「自动审批」一节：`settings.section`、id `agent-control-approve`、order 530；读 approve/status，开关走 approve/config。
+- 设置页「自动审批」一节：`settings.section`、id `besket-approve`、order 530；读 approve/status，开关走 approve/config。
 
 ## 4. 工作约束（红线）
 
@@ -291,14 +292,14 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 ## 6. 测试与验收
 
 ```sh
-npm test                                                          # node --check + 362 项离线测试
+npm test                                                          # node --check + 364 项离线测试
 npm run log:inspect -- <会话 id>                                   # 只读诊断器（3.6）
 node test/v4-load-check.mjs <DSH 的 node_modules/.pnpm> <会话 id>   # 真实加载校验器复核（不进 npm test）
 ```
 
 离线测试不碰真实 profile：会话删除的文件操作全在 `os.tmpdir()` 的临时目录，热重启与关闭实例的测试注入假 spawn/appExit。
 
-⚠️ 受限沙箱里 `node --test` 要为每个测试文件 spawn 子进程并走管道，会报 `Error: spawn EPERM`、八个文件全 ✖。那是沙箱边界，不是测试失败。改为逐个直跑：`restart` 54、`restart-helper` 22、`host` 85、`client` 93、`features` 18、`locale` 5、`turn-delete` 25、`session-delete` 40、`approve` 20，合计 362 项（`node test/<文件>.test.mjs`）。改了 `test/` 就同步改这里与 README 的「开发」一节。
+⚠️ 受限沙箱里 `node --test` 要为每个测试文件 spawn 子进程并走管道，会报 `Error: spawn EPERM`、八个文件全 ✖。那是沙箱边界，不是测试失败。改为逐个直跑：`restart` 54、`restart-helper` 22、`host` 85、`client` 94、`features` 18、`locale` 5、`turn-delete` 26、`session-delete` 40、`approve` 20，合计 364 项（`node test/<文件>.test.mjs`）。改了 `test/` 就同步改这里与 README 的「开发」一节。
 
 只通过语法检查不算完成。改完按顺序实测：
 
@@ -339,7 +340,7 @@ for f in restart restart-helper host client features locale turn-delete session-
 npm run log:inspect -- <会话 id>
 
 # 装进 profile 验证
-dsh plugin --profile <profile 名> add github:ventisyn/dsh-agent-control#<已发布的完整版本号>
+dsh plugin --profile <profile 名> add github:ventisyn/dsh-plugin-besket#<已发布的完整版本号>
 dsh plugin --profile <profile 名> add link:<本地 clone 路径>
 ```
 

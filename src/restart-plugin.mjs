@@ -1,5 +1,5 @@
 /**
- * `agent-control-restart` 行：只装「热重启与关闭实例」组件。
+ * `besket-restart` 行：只装「热重启与关闭实例」组件。
  *
  * 这一份包含三条路由（`GET /restart/status`、`POST /restart`、`POST /shutdown`）、模型工具
  * `restart_harness`，以及新进程启动后的「续作投递」。它与 session / turn 行一样可以单独存在，
@@ -31,7 +31,7 @@ export const inject = hostInject
  * @param {any} ctx - cordis 上下文。
  * @param {{ enabled?: unknown, approval?: unknown }} [config] - 这一行的 `config:`。`enabled: false`
  *   时整个组件下线（不注册路由、不注册工具、不安排续作投递）；`approval` 只在主入口那一行
- *   （`agent-control`）上配置，这一行通常没有 `config`。
+ *   （`besket`）上配置，这一行通常没有 `config`。
  * @param {{ schedule?: (fn: () => void) => void, spawn?: Function, appExit?: Function, deferExit?: (fn: () => void) => void, dshHome?: string }} [host] -
  *   副作用注入（离线测试用；生产路径上是 `undefined`，重启用真实实现）。
  * @returns {void}

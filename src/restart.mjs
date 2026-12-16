@@ -59,18 +59,18 @@ const RESUME_NOTE_MAX_LENGTH = 500
 // ---------------------------------------------------------------------------
 
 /**
- * 重启状态目录：`$DSH_HOME/agent-control/restart`。
+ * 重启状态目录：`$DSH_HOME/besket/restart`。
  *
  * @param {string} dshHome - `$DSH_HOME`。
  * @returns {string} 目录绝对路径。
  * @throws {ControlError} 取不到 DSH_HOME 时抛 RESTART_UNSUPPORTED（没有它就没有可写的地方）。
  */
 export function restartDir(dshHome) {
-  return path.join(requireDshHome(dshHome), 'agent-control', 'restart')
+  return path.join(requireDshHome(dshHome), 'besket', 'restart')
 }
 
 /**
- * 本次重启的日志文件：`$DSH_HOME/logs/agent-control-restart-<yyyyMMdd-HHmmss>.log`。
+ * 本次重启的日志文件：`$DSH_HOME/logs/besket-restart-<yyyyMMdd-HHmmss>.log`。
  *
  * 时间戳按**本地时间**排版，只用于人读与排序（文件名不参与任何逻辑判定）。
  *
@@ -80,7 +80,7 @@ export function restartDir(dshHome) {
  * @throws {ControlError} 取不到 DSH_HOME 时抛 RESTART_UNSUPPORTED。
  */
 export function restartLogFile(dshHome, now = Date.now()) {
-  return path.join(requireDshHome(dshHome), 'logs', `agent-control-restart-${localStamp(now)}.log`)
+  return path.join(requireDshHome(dshHome), 'logs', `besket-restart-${localStamp(now)}.log`)
 }
 
 /**

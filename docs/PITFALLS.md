@@ -80,9 +80,9 @@
 - 根因：浏览器的通知权限请求**必须发生在用户手势的调用栈里**。完成边沿是订阅回调（`uiSession.sessionStatus` 的快照变化），从那里调 `Notification.requestPermission()` 会被浏览器静默忽略——promise 以 `default` 结束，既不报错也不弹授权框。于是「每次完成顺手申请一次」的写法永远等不到授权。
 - 结论：**权限请求只放在用户真的点得到的两个地方**——设置页「系统通知」开关的 `onChange` 与「测试通知」按钮；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。开关默认 `false`，没打开就什么都不做。三条配套细节：
   - `silent: true`：否则同一次完成会「铃声 + 通知提示音」响两下，声音只归铃声。
-  - `tag` 按会话固定（`dsh-agent-control:<sessionId>`）：没有 tag 时同一个会话连续完成会在通知中心堆一串，有 tag 则是替换。
+  - `tag` 按会话固定（`dsh-plugin-besket:<sessionId>`）：没有 tag 时同一个会话连续完成会在通知中心堆一串，有 tag 则是替换。
   - 拿不到 `Notification` 构造函数（`supported: false`）时如实显示「这个环境不支持系统通知」；用户拒绝授权时显示「已被浏览器阻止」，且不要每次完成再试一次——**降级方向是安静，不是假装弹过**。
-- 排障抓手：控制台里先看 `window.__dshAgentControl.observe.systemNotify.permission`，再用 `.show('<sessionId>')` 手动弹一条并看它返回 `true` / `false`；`observe.stats().notifications` 只在**真的弹出之后**才递增，用来区分「完成边沿没触发」和「触发了但被权限挡住」。
+- 排障抓手：控制台里先看 `window.__dshBesket.observe.systemNotify.permission`，再用 `.show('<sessionId>')` 手动弹一条并看它返回 `true` / `false`；`observe.stats().notifications` 只在**真的弹出之后**才递增，用来区分「完成边沿没触发」和「触发了但被权限挡住」。
 - 换 harness / 宿主形态时要核对：网页版与 Electron 桌面版走**同一份代码**（通知的身份由承载页面的宿主决定），不要为桌面版改调 PowerShell / osascript 之类的系统通道。本版按上面这套实现，浏览器拒绝非手势请求这一点未在真机上复现（见 VERIFY 的「仍未验证」）。
 
 **⑬ 「测试通知」按钮看着用了没反应：禁用条件依赖了会过期的状态，点击又是静默失败**
@@ -151,22 +151,22 @@
 
 **绝不假装删成功**：工作区那段可能没执行（没有注册表）或部分失败，这些都必须单独回报，不能合并成一个布尔。有一种常见写法是「无论如何都删下去」：把 `storageDomain` 的每一次失败都 `catch {}` 吞掉，于是 `projRemoved` / `workspaceRemoved` 为假时**分不清「本来就没有」和「清理抛错了」**——本仓库不采用这种写法。
 
-**磁盘现状（已实测）**：`<DSH_HOME>/sessions/<slug>/<id>/session.v4.jsonl.zstd`，`<slug>` 是工作区路径的转义形式（例如 `--D--…-dsh-agent-control--`，非 ASCII 会被转义成 `~XXXX~`），且**同一个 slug 下裸 UUID 与 `session-<UUID>` 目录并存**。所以：`<slug>` 只靠遍历，id 两种拼写都要覆盖。
+**磁盘现状（已实测）**：`<DSH_HOME>/sessions/<slug>/<id>/session.v4.jsonl.zstd`，`<slug>` 是工作区路径的转义形式（例如 `--D--…-dsh-plugin-besket--`，非 ASCII 会被转义成 `~XXXX~`），且**同一个 slug 下裸 UUID 与 `session-<UUID>` 目录并存**。所以：`<slug>` 只靠遍历，id 两种拼写都要覆盖。
 
 ## 3. 关掉主行时，宿主会把它报成「失败」——那是措辞，不是故障
 
-**现象**：在插件列表里关掉主行（`dsh-agent-control`）后，宿主弹一条 toast，标题是「组件停用失败」，正文形如：
+**现象**：在插件列表里关掉主行（`dsh-plugin-besket`）后，宿主弹一条 toast，标题是「组件停用失败」，正文形如：
 
 ```
 dsh: warning: 3 entries did not activate
-agent-control-session (dsh-agent-control/session): pending (waiting for service: agentControlCore)
-agent-control-turn (dsh-agent-control/turn): pending (waiting for service: agentControlCore)
-agent-control-restart (dsh-agent-control/restart): pending (waiting for service: agentControlCore)
+besket-session (dsh-plugin-besket/session): pending (waiting for service: besketCore)
+besket-turn (dsh-plugin-besket/turn): pending (waiting for service: besketCore)
+besket-restart (dsh-plugin-besket/restart): pending (waiting for service: besketCore)
 ```
 
 启动日志里同样是一条 `dsh: warning: 3 entries did not activate`。
 
-> 上面这段输出是四行结构（主行 + 三个组件行）时的实测。现在是**六行结构**（主行 + 五个组件行），关主行会报 `5 entries did not activate`，`pending` 列表里是 `agent-control-session` / `-turn` / `-restart` / `-notify` / `-cost` 五条——机制不变。
+> 上面这段输出是四行结构（主行 + 三个组件行）时的实测。现在是**六行结构**（主行 + 五个组件行），关主行会报 `5 entries did not activate`，`pending` 列表里是 `besket-session` / `-turn` / `-restart` / `-notify` / `-cost` 五条——机制不变。
 
 **这是什么**：五个组件行 `inject` 主行提供的本体服务（AGENTS.md 3.10）。主行被关掉时那个服务不存在，
 五行的 fiber 停在 `pending`，宿主就按「有行没激活」的口径报一条 warning。**实例照常启动、界面照常工作、
@@ -180,4 +180,4 @@ agent-control-restart (dsh-agent-control/restart): pending (waiting for service:
 五个组件行「**等待依赖**」而它们自己的开关仍是开着的——两级开关如实呈现；五条组件探针与 `/sessions` 全部 401，
 与未知路由的响应逐字相同（一个路由都没注册）。
 
-**浏览器端的开关同样只能「先探测、后注册」**：槽位一旦注册就不能在运行中卸载，所以客户端在挂载时先把五条组件探针各拉一次（`GET /api/agent-control/session/status`、`.../turn/status`、`.../restart/status`、`.../notify/status`、`.../cost/status`），探不到就不注册对应槽位、也不订阅完成事件（铃声与系统通知一起下线）；方向永远是「少显示」——宁可少一个入口，也不要留一个点了报错的按钮。这条对 notify 与 cost 两行尤其重要：它们的功能全在浏览器里，host 端没有可回退的路由，判据只能来自各自的探针（见 AGENTS.md 3.11、3.12）。
+**浏览器端的开关同样只能「先探测、后注册」**：槽位一旦注册就不能在运行中卸载，所以客户端在挂载时先把五条组件探针各拉一次（`GET /api/besket/session/status`、`.../turn/status`、`.../restart/status`、`.../notify/status`、`.../cost/status`），探不到就不注册对应槽位、也不订阅完成事件（铃声与系统通知一起下线）；方向永远是「少显示」——宁可少一个入口，也不要留一个点了报错的按钮。这条对 notify 与 cost 两行尤其重要：它们的功能全在浏览器里，host 端没有可回退的路由，判据只能来自各自的探针（见 AGENTS.md 3.11、3.12）。

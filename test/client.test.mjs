@@ -42,8 +42,8 @@ const loaded = { id: undefined, apply: undefined, inject: undefined }
  * 再把自己的排障抓手挂到 window 上的，所以 `load()` 内部读不到。
  */
 function syncTurnRows() {
-  const expose = globalThis.window.__dshAgentControl
-  assert.ok(expose, 'bundle 必须暴露排障抓手 window.__dshAgentControl')
+  const expose = globalThis.window.__dshBesket
+  assert.ok(expose, 'bundle 必须暴露排障抓手 window.__dshBesket')
   assert.equal(typeof expose.syncTurnRows, 'function', '抓手要提供 syncTurnRows 供排障与测试使用')
   return expose.syncTurnRows
 }
@@ -337,7 +337,7 @@ globalThis.fetch = async (url, init) => {
 await import(pathToFileURL(path.join(process.cwd(), 'client.js')).href)
 
 test('bundle 用插件 id 注册，并导出 apply / inject', () => {
-  assert.equal(loaded.id, 'dsh-agent-control')
+  assert.equal(loaded.id, 'dsh-plugin-besket')
   assert.equal(typeof loaded.apply, 'function')
   assert.deepEqual(loaded.inject, ['slots', 'uiSession', 'uiSession.sessionStatus'])
 })
@@ -378,7 +378,7 @@ test('apply 注册九条槽位条目（六个组件），且每个 list 槽位�
   for (const entry of registrations) {
     assert.equal(entry.options.name, entry.name, 'register 的 name 必须与 inject 的槽位一致')
     if (entry.name === 'contextMenu.icon') {
-      assert.equal(entry.options.key, 'agent-control.delete', 'keyed 槽位用 key')
+      assert.equal(entry.options.key, 'besket.delete', 'keyed 槽位用 key')
     } else {
       assert.equal(typeof entry.options.id, 'string', `${entry.name} 是 list 槽位，必须有 id`)
       assert.ok(entry.options.id.length > 0)
@@ -405,15 +405,15 @@ test('槽位条目 id 唯一且带插件前缀', async () => {
     .filter((entry) => entry.name !== 'contextMenu.icon')
     .map((entry) => entry.options.id)
   assert.equal(new Set(ids).size, ids.length, '条目 id 必须唯一')
-  for (const id of ids) assert.match(id, /^agent-control-/, '条目 id 统一带插件前缀，便于排查冲突')
+  for (const id of ids) assert.match(id, /^besket-/, '条目 id 统一带插件前缀，便于排查冲突')
   const icon = registrations.find((entry) => entry.name === 'contextMenu.icon')
-  assert.equal(icon.options.key, 'agent-control.delete', 'keyed 槽位的 key 也带插件前缀')
+  assert.equal(icon.options.key, 'besket.delete', 'keyed 槽位的 key 也带插件前缀')
 })
 
 test('原生原语不可用时有兜底，且兜底仍要求显式勾选', () => {
-  const exposes = globalThis.window.__dshAgentControl
-  assert.ok(exposes, 'bundle 必须暴露排障抓手 window.__dshAgentControl')
-  assert.equal(exposes.id, 'dsh-agent-control')
+  const exposes = globalThis.window.__dshBesket
+  assert.ok(exposes, 'bundle 必须暴露排障抓手 window.__dshBesket')
+  assert.equal(exposes.id, 'dsh-plugin-besket')
 
   const { FallbackTrashIcon, FallbackRiskConfirmation } = exposes.fallbacks
   assert.equal(typeof FallbackTrashIcon, 'function')
@@ -440,7 +440,7 @@ test('原生原语不可用时有兜底，且兜底仍要求显式勾选', () =>
     onCancel: () => {},
     onConfirm: () => {},
   })
-  const confirmButton = findElement(dialog, (element) => element.props?.['data-agent-control-confirm'] === '1')
+  const confirmButton = findElement(dialog, (element) => element.props?.['data-besket-confirm'] === '1')
   assert.ok(confirmButton, '兜底弹窗必须有一个确认按钮')
   assert.equal(confirmButton.props.disabled, true, '未勾选时确认按钮必须禁用')
   assert.deepEqual(confirmButton.children, ['删除'])
@@ -458,7 +458,7 @@ test('原生原语不可用时有兜底，且兜底仍要求显式勾选', () =>
     onCancel: () => {},
     onConfirm: () => {},
   })
-  const readyConfirm = findElement(ready, (element) => element.props?.['data-agent-control-confirm'] === '1')
+  const readyConfirm = findElement(ready, (element) => element.props?.['data-besket-confirm'] === '1')
   assert.equal(readyConfirm.props.disabled, false, '勾选后确认按钮应当可用')
 })
 
@@ -513,7 +513,7 @@ test('每个组件都能被构造出来（不依赖模块初始化阶段的 hook
       continue
     }
     // 花费徽章依赖 Chat 发布的精确用量；拿不到时按契约不渲染（这里给了用量，所以必须有东西）。
-    if (entry.options.id === 'agent-control-turn-cost') {
+    if (entry.options.id === 'besket-turn-cost') {
       assert.notEqual(tree, null, '有 token 用量时应当渲染花费徽章')
       continue
     }
@@ -554,7 +554,7 @@ test('会话菜单删除项走 contextMenus 贡献：afterContent 页脚、排�
   assert.equal(action.afterContent, true, 'afterContent 才会进菜单页脚、落在归档下面')
   assert.equal(action.danger, true, '破坏性操作要用危险色')
   assert.equal(action.separatorBefore, true, '与普通操作之间要有分组细线')
-  assert.deepEqual(action.icon, { key: 'agent-control.delete' })
+  assert.deepEqual(action.icon, { key: 'besket.delete' })
   assert.equal(action.label, '删除会话…', '标签用当前语言的文案（mock 的 translate 没命中时退回内置中文）')
 
   dispatched.length = 0
@@ -570,7 +570,7 @@ test('contextMenu.icon 槽位登记了删除项用的垃圾桶图标', async () 
   await loaded.apply(makeContext())
   const icon = registrations.find((entry) => entry.name === 'contextMenu.icon')
   assert.ok(icon, '必须注册 contextMenu.icon 槽位')
-  assert.equal(icon.options.key, 'agent-control.delete')
+  assert.equal(icon.options.key, 'besket.delete')
   assert.equal(typeof icon.component, 'function')
 })
 
@@ -761,7 +761,7 @@ function makeTurnList() {
       'data-turn-tail': String(turn),
       class: 'tail',
     }))
-    const marker = tail.append(makeElement('span', { 'data-agent-control-deleted-turn': String(turn) }))
+    const marker = tail.append(makeElement('span', { 'data-besket-deleted-turn': String(turn) }))
     turns.push({ turn, scope, question, answer, tail, marker })
   }
   return { scope, turns }
@@ -790,7 +790,7 @@ test('隐藏已删轮次：只隐藏该轮，更早的轮次必须完好（真�
   restoreAll()
   assert.equal(second.question.hidden, false, '恢复后目标轮次应当重新可见')
   assert.equal(second.tail.hidden, false, '恢复后目标轮次的尾巴行也应当可见')
-  assert.equal(second.question.dataset.agentControlTurn, undefined, '恢复后要清掉记账标记')
+  assert.equal(second.question.dataset.besketTurn, undefined, '恢复后要清掉记账标记')
 })
 
 test('重复同步不会重新显示已藏的行（真机踩过的「闪一下」）', () => {
@@ -1043,7 +1043,7 @@ test('删除成功后弹窗会广播 turns-changed（否则标记不会重新判
 
   // 2) 挂载弹窗 → 捕捉 request-delete 监听器
   renderComponent(dialog.component, { t: (key) => key })
-  const onRequest = listeners.find((item) => item.type === 'dsh-agent-control:request-delete')?.handler
+  const onRequest = listeners.find((item) => item.type === 'dsh-plugin-besket:request-delete')?.handler
   assert.equal(typeof onRequest, 'function', '弹窗必须监听 request-delete')
 
   // 3) 收到删除请求 → 弹窗进入「有目标」状态，再渲染出确认框
@@ -1061,7 +1061,7 @@ test('删除成功后弹窗会广播 turns-changed（否则标记不会重新判
   await confirmBox.props.onConfirm()
   assert.ok(fetchLog.length > before, '确认后应当至少发一次请求')
 
-  const broadcast = dispatchedEvents.find((event) => event.type === 'dsh-agent-control:turns-changed')
+  const broadcast = dispatchedEvents.find((event) => event.type === 'dsh-plugin-besket:turns-changed')
   assert.ok(broadcast, '★ 删除成功后必须广播 turns-changed')
   assert.deepEqual(broadcast.detail, { sessionId: 'session-77' })
 
@@ -1096,7 +1096,7 @@ test('标记收到广播后重新判断，把刚删的那一轮隐藏掉', async
     marker.component({ sessionId: 'session-broadcast', turn: { turn: 7 } })
     await flush()
 
-    const onTurnsChanged = listeners.find((item) => item.type === 'dsh-agent-control:turns-changed')?.handler
+    const onTurnsChanged = listeners.find((item) => item.type === 'dsh-plugin-besket:turns-changed')?.handler
     assert.equal(typeof onTurnsChanged, 'function', '标记必须监听 turns-changed')
     assert.equal(row.hidden, false, '还没删过，不该隐藏')
 
@@ -1134,7 +1134,7 @@ async function mountMarker(listeners, anchor, sessionId, turn = 7) {
     refRegistry.onNext = null
   }
   await flush()
-  return listeners.slice(before).find((item) => item.type === 'dsh-agent-control:turns-changed')?.handler
+  return listeners.slice(before).find((item) => item.type === 'dsh-plugin-besket:turns-changed')?.handler
 }
 
 /** 接管 addEventListener / fetch / MutationObserver，测试结束后还原。 */
@@ -1357,7 +1357,7 @@ test('轮次删除弹窗里指认目标的那一句也走词表（英文界面�
     })
     renderComponent(dialog.component, props)
     const onRequest = browser.listeners
-      .filter((item) => item.type === 'dsh-agent-control:request-delete')
+      .filter((item) => item.type === 'dsh-plugin-besket:request-delete')
       .at(-1)?.handler
     assert.equal(typeof onRequest, 'function', '弹窗必须监听 request-delete')
     onRequest({ detail: { kind: 'turn', sessionId: 'session-i18n', assistantMessageId: 'msg-i18n' } })
@@ -1417,7 +1417,7 @@ async function mountSessionDeleteDialog(t, respond, sessionId = 'session-77', se
   const dialog = registrations.find((entry) => entry.name === 'shell.overlay')
   renderComponent(dialog.component, { t: (key) => key })
   const onRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-delete')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-delete')?.handler
   assert.equal(typeof onRequest, 'function', '弹窗必须监听 request-delete')
   onRequest({ detail: { kind: 'session', sessionId, title: '测试会话' } })
   const tree = renderUntilStable(dialog.component, { t: (key) => key })
@@ -1681,8 +1681,8 @@ test('DELETE_FAILED 原样显示宿主的原因，绝不说成「任务正在运
 
 /** 取 bundle 暴露的重启排障抓手（和 `syncTurnRows` 一样，必须在 `load()` 之后读）。 */
 function restartApi() {
-  const expose = globalThis.window.__dshAgentControl
-  assert.ok(expose?.restart, 'bundle 必须暴露 window.__dshAgentControl.restart')
+  const expose = globalThis.window.__dshBesket
+  assert.ok(expose?.restart, 'bundle 必须暴露 window.__dshBesket.restart')
   return expose.restart
 }
 
@@ -1692,7 +1692,7 @@ const okPayload = (payload) => ({ ok: true, status: 200, json: async () => paylo
 /** 按类名找元素（重启用的是注入样式表的类名，断言它们比断言下标稳）。 */
 function findByClass(node, className) {
   // 按 CSS 的语义匹配单个类：兜底按钮会把「自己的类名」和传进来的类名拼在一起
-  // （`dsh-agent-control-button dsh-agent-control-danger`），整体字符串比对会漏掉它。
+  // （`dsh-plugin-besket-button dsh-plugin-besket-danger`），整体字符串比对会漏掉它。
   return findElement(node, (element) => String(element.props?.className ?? '').split(/\s+/).includes(className))
 }
 
@@ -1715,9 +1715,9 @@ function collectText(node, out = []) {
  */
 function broadcastRestartChanged(listeners) {
   const handlers = listeners
-    .filter((item) => item.type === 'dsh-agent-control:restart-changed')
+    .filter((item) => item.type === 'dsh-plugin-besket:restart-changed')
     .map((item) => item.handler)
-  assert.ok(handlers.length > 0, '组件必须订阅 dsh-agent-control:restart-changed')
+  assert.ok(handlers.length > 0, '组件必须订阅 dsh-plugin-besket:restart-changed')
   // 真机里一次广播会送到**每一个**订阅者（设置页与浮层各一份），这里照做，
   // 否则「只喂了最后注册的那个」会让另一棵树停在旧状态，测出来的东西是假的。
   for (const handler of handlers) handler({ detail: restartApi().snapshot() })
@@ -1727,7 +1727,7 @@ test('设置页注册成 settings.section（list 槽位：id 必填、order 排�
   await loaded.apply(makeContext())
   const entry = registrations.find((item) => item.name === 'settings.section')
   assert.ok(entry, '必须注册设置页槽位')
-  assert.equal(entry.options.id, 'agent-control-restart', '槽位 id 用独立的一格，绝不顶掉原生页')
+  assert.equal(entry.options.id, 'besket-restart', '槽位 id 用独立的一格，绝不顶掉原生页')
   assert.equal(entry.options.name, 'settings.section')
   // 原生页签顺序：account -10 / general 0 / models 10 / plugins 15 / agent-presets 20。
   assert.ok(entry.options.order > 20, '附加页要排在原生页之后')
@@ -1940,8 +1940,8 @@ test('重启设置页：画出运行状态、阻塞项、危险态主按钮与�
   // 首帧：状态还没回来也必须画得出来（不能整页空白），并给一句「正在读取」
   const first = renderComponent(section.component, {})
   assert.notEqual(first, null, '拿不到状态也必须渲染')
-  assert.ok(findByClass(first, 'dsh-agent-control-hint'), '没拿到状态时给一句提示')
-  const main = findByClass(first, 'dsh-agent-control-danger')
+  assert.ok(findByClass(first, 'dsh-plugin-besket-hint'), '没拿到状态时给一句提示')
+  const main = findByClass(first, 'dsh-plugin-besket-danger')
   assert.ok(main, '主按钮必须画出来')
   assert.equal(main.type.name, 'Button', '用原生 Button（危险态靠 token 改写，不自造色值）')
   assert.equal(main.props.icon?.type?.name, 'IconRefreshOutlineRegular', '拿到原生图标就必须用上')
@@ -1964,7 +1964,7 @@ test('重启设置页：画出运行状态、阻塞项、危险态主按钮与�
   assert.ok(text.includes('用户'), '最近一次重启要显示来源')
   assert.ok(text.includes('6 秒'), '要显示耗时')
   assert.ok(text.includes('已自动续上'), '要显示续作结果（三态之一）')
-  assert.equal(findByClass(tree, 'dsh-agent-control-danger').props.disabled, false)
+  assert.equal(findByClass(tree, 'dsh-plugin-besket-danger').props.disabled, false)
   restartApi().reset()
 })
 
@@ -1984,7 +1984,7 @@ test('宿主说不能重启时：主按钮禁用，并原样显示它给出的�
   await flush()
   broadcastRestartChanged(browser.listeners)
   const tree = renderUntilStable(section.component, {})
-  assert.equal(findByClass(tree, 'dsh-agent-control-danger').props.disabled, true, '★ 不能重启时按钮必须禁用')
+  assert.equal(findByClass(tree, 'dsh-plugin-besket-danger').props.disabled, true, '★ 不能重启时按钮必须禁用')
   assert.ok(
     collectText(tree).join('\n').includes('取不到启动规格：拿不到 dsh 的入口脚本'),
     '★ 必须原样显示宿主给的原因，不能自己编一句',
@@ -2004,16 +2004,16 @@ test('主按钮只派发 request-restart，确认框由同一个 overlay 宿主�
   const overlay = registrations.find((entry) => entry.name === 'shell.overlay')
   assert.equal(renderComponent(overlay.component, { t: (key) => key }), null, '闲着的时候什么都不渲染')
   const onRestartRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-restart')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-restart')?.handler
   assert.equal(typeof onRestartRequest, 'function', '宿主必须监听 request-restart')
 
   // 设置页的主按钮：只派发意图，不改状态
   const section = registrations.find((entry) => entry.name === 'settings.section')
-  const main = findByClass(renderComponent(section.component, {}), 'dsh-agent-control-danger')
+  const main = findByClass(renderComponent(section.component, {}), 'dsh-plugin-besket-danger')
   assert.ok(main, '设置页必须有危险态主按钮')
   dispatchedTypes.length = 0
   main.props.onClick()
-  assert.deepEqual(dispatchedTypes, ['dsh-agent-control:request-restart'], '★ 按钮只派发重启请求')
+  assert.deepEqual(dispatchedTypes, ['dsh-plugin-besket:request-restart'], '★ 按钮只派发重启请求')
   assert.equal(restartApi().snapshot().phase, 'idle', '派发本身不改状态')
 
   // 宿主收到请求 → 渲染确认框
@@ -2068,7 +2068,7 @@ test('提交被拒：宿主的原因留在弹窗里，阶段退回确认态（�
   await flush()
 
   const onRestartRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-restart')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-restart')?.handler
   onRestartRequest()
   await restartApi().submit()
   await flush()
@@ -2098,7 +2098,7 @@ test('提交时网络就不通：说「重启请求没有发出去」，不能�
   // 不传 t：走插件自己的词表（中文），断言的才是用户真看到的文案。
   renderComponent(overlay.component, {})
   const onRestartRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-restart')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-restart')?.handler
   assert.equal(typeof onRestartRequest, 'function', '宿主必须监听 request-restart')
   onRestartRequest()
   await restartApi().submit()
@@ -2135,10 +2135,10 @@ test('重启横幅：非阻塞卡片在重启期间显示，bootId 一变就收�
   restartApi().dispatch({ type: 'status-failed', at: Date.now() + 1000 })
   broadcastRestartChanged(browser.listeners)
   const running = renderUntilStable(overlay.component, { t: (key) => key })
-  const banner = findByClass(running, 'dsh-agent-control-banner')
+  const banner = findByClass(running, 'dsh-plugin-besket-banner')
   assert.ok(banner, '★ 重启期间必须有横幅')
   assert.equal(banner.props.role, 'status')
-  const card = findByClass(banner, 'dsh-agent-control-banner-card')
+  const card = findByClass(banner, 'dsh-plugin-besket-banner-card')
   assert.ok(card, '横幅是一张卡片（不是盖住整页的层）')
   assert.ok(
     collectText(card).join('\n').includes('restart.banner.wait'),
@@ -2155,7 +2155,7 @@ test('重启横幅：非阻塞卡片在重启期间显示，bootId 一变就收�
   assert.equal(restartApi().snapshot().phase, 'done')
   broadcastRestartChanged(browser.listeners)
   const settled = renderUntilStable(overlay.component, { t: (key) => key })
-  assert.equal(findByClass(settled, 'dsh-agent-control-banner'), undefined, '★ bootId 变化后横幅必须收起')
+  assert.equal(findByClass(settled, 'dsh-plugin-besket-banner'), undefined, '★ bootId 变化后横幅必须收起')
   assert.equal(reload.reloads, 0, '★ 恢复靠页面自己重连，我们不刷它')
   restartApi().reset()
 })
@@ -2179,7 +2179,7 @@ test('超时失败：横幅给失败态与手动刷新入口（刷新只由用�
   assert.equal(restartApi().snapshot().phase, 'failed')
   broadcastRestartChanged(browser.listeners)
   const failed = renderUntilStable(overlay.component, { t: (key) => key })
-  const card = findByClass(failed, 'dsh-agent-control-banner-card')
+  const card = findByClass(failed, 'dsh-plugin-besket-banner-card')
   assert.ok(card, '失败后横幅仍然可见（否则用户看不到失败与入口）')
   assert.ok(
     collectText(card).join('\n').includes('restart.banner.failedDetail'),
@@ -2197,7 +2197,7 @@ test('超时失败：横幅给失败态与手动刷新入口（刷新只由用�
 })
 
 test('原生 Button / 刷新图标拿不到时有兜底，且兜底按钮仍然可点、可禁用', () => {
-  const exposes = globalThis.window.__dshAgentControl
+  const exposes = globalThis.window.__dshBesket
   assert.equal(exposes.usingNativeButton(), true, 'primitives 在的时候主按钮走原生 Button')
   const { FallbackButton, FallbackRefreshIcon } = exposes.fallbacks
   assert.equal(typeof FallbackButton, 'function')
@@ -2210,7 +2210,7 @@ test('原生 Button / 刷新图标拿不到时有兜底，且兜底按钮仍然�
   let clicks = 0
   const button = FallbackButton({
     variant: 'primary',
-    className: 'dsh-agent-control-danger',
+    className: 'dsh-plugin-besket-danger',
     icon,
     onClick: () => { clicks += 1 },
     children: '重启 DSH',
@@ -2218,8 +2218,8 @@ test('原生 Button / 刷新图标拿不到时有兜底，且兜底按钮仍然�
   assert.equal(button.type, 'button', '兜底必须是一个真正的 button，不是装作按钮的 div')
   assert.equal(button.props.type, 'button')
   assert.equal(button.props.disabled, false)
-  assert.match(button.props.className, /dsh-agent-control-button/, '兜底按钮带自己的类名（度量照抄原生）')
-  assert.match(button.props.className, /dsh-agent-control-danger/, '危险态类名照旧传下去（token 改写在那里）')
+  assert.match(button.props.className, /dsh-plugin-besket-button/, '兜底按钮带自己的类名（度量照抄原生）')
+  assert.match(button.props.className, /dsh-plugin-besket-danger/, '危险态类名照旧传下去（token 改写在那里）')
   button.props.onClick()
   assert.equal(clicks, 1, '功能不能因为拿不到原生原语就丢')
   assert.equal(button.children[0], icon)
@@ -2234,7 +2234,7 @@ test('整段 bundle 在拿不到原生原语时仍然加载得起来，主按钮
   // （真发生过：界面上什么都不出现、也没有报错）。所以真的重新加载一次 bundle，
   // 让 primitives 直接抛错，再看注册与渲染是不是照常。
   const originalLoader = globalThis.window.__ModuleLoader__
-  const originalExpose = globalThis.window.__dshAgentControl
+  const originalExpose = globalThis.window.__dshBesket
   let fallbackApply
   globalThis.window.__ModuleLoader__ = {
     load(spec) {
@@ -2255,20 +2255,20 @@ test('整段 bundle 在拿不到原生原语时仍然加载得起来，主按钮
     assert.ok(section, '设置页照常注册')
     const tree = renderComponent(section.component, {})
     assert.notEqual(tree, null, '照常渲染')
-    const main = findByClass(tree, 'dsh-agent-control-danger')
+    const main = findByClass(tree, 'dsh-plugin-besket-danger')
     assert.ok(main, '主按钮照常画出来')
     assert.equal(main.type, 'button', '★ 退回自带 button（不是崩掉，也不是空白）')
     assert.equal(
-      globalThis.window.__dshAgentControl.usingNativeButton(),
+      globalThis.window.__dshBesket.usingNativeButton(),
       false,
       '排障抓手要如实报告这次用的是兜底按钮',
     )
-    assert.match(main.props.className, /dsh-agent-control-button/, '兜底按钮带自己的类名（度量照抄原生）')
+    assert.match(main.props.className, /dsh-plugin-besket-button/, '兜底按钮带自己的类名（度量照抄原生）')
     assert.equal(main.children[0].type?.name, 'FallbackRefreshIcon', '图标也退回自带的那个（内联 SVG）')
     assert.equal(main.children[1], '重启 DSH', '文案照旧')
   } finally {
     globalThis.window.__ModuleLoader__ = originalLoader
-    globalThis.window.__dshAgentControl = originalExpose
+    globalThis.window.__dshBesket = originalExpose
   }
 })
 
@@ -2306,10 +2306,10 @@ function countClickables(node) {
 }
 
 /** 设置页里的重启主按钮（危险态）。 */
-const restartButtonIn = (tree) => findByClass(tree, 'dsh-agent-control-danger')
+const restartButtonIn = (tree) => findByClass(tree, 'dsh-plugin-besket-danger')
 
 /** 设置页里的「关闭实例」那一行（按标题认，按钮文案会随阶段变）。 */
-const shutdownRowIn = (tree) => findAllByClass(tree, 'dsh-agent-control-row')
+const shutdownRowIn = (tree) => findAllByClass(tree, 'dsh-plugin-besket-row')
   .find((row) => collectText(row).join('\n').includes('关闭实例'))
 
 /**
@@ -2320,7 +2320,7 @@ const shutdownRowIn = (tree) => findAllByClass(tree, 'dsh-agent-control-row')
  */
 const shutdownButtonIn = (tree) => {
   const row = shutdownRowIn(tree)
-  return row === undefined ? undefined : findByClass(row, 'dsh-agent-control-danger')
+  return row === undefined ? undefined : findByClass(row, 'dsh-plugin-besket-danger')
 }
 
 /**
@@ -2383,7 +2383,7 @@ test('设置页新增「关闭实例」行：就在「重启 DSH」下面，同�
   broadcastRestartChanged(browser.listeners)
   const tree = renderUntilStable(section.component, {})
 
-  const rows = findAllByClass(tree, 'dsh-agent-control-row')
+  const rows = findAllByClass(tree, 'dsh-plugin-besket-row')
   const shutdownRow = shutdownRowIn(tree)
   const restartRow = rows.find((row) => collectText(row).join('\n').includes('重启 DSH'))
   assert.ok(restartRow, '重启那一行仍然在')
@@ -2393,7 +2393,7 @@ test('设置页新增「关闭实例」行：就在「重启 DSH」下面，同�
     '★ 关闭行必须紧跟在「重启 DSH」那一行下面（同一套行结构与分隔线）',
   )
 
-  const description = collectText(findByClass(shutdownRow, 'dsh-agent-control-row-desc')).join('\n')
+  const description = collectText(findByClass(shutdownRow, 'dsh-plugin-besket-row-desc')).join('\n')
   assert.ok(description.includes('整个 DSH 进程'), '★ 说明要如实说清它会停掉整个 DSH 进程')
   assert.ok(description.includes('正在运行的任务与会话都会被中断'), '★ 要点明正在运行的任务与会话会中断')
   assert.ok(description.includes('不会自动重启'), '★ 要点明不会自动重启')
@@ -2465,7 +2465,7 @@ test('关闭按钮只派发 request-shutdown，确认框由同一个 overlay 宿
   const overlay = registrations.find((entry) => entry.name === 'shell.overlay')
   assert.equal(renderComponent(overlay.component, {}), null, '闲着的时候什么都不渲染')
   const onShutdownRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-shutdown')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-shutdown')?.handler
   assert.equal(typeof onShutdownRequest, 'function', '宿主必须监听 request-shutdown')
 
   // 设置页按钮：只派发意图，不改状态
@@ -2477,7 +2477,7 @@ test('关闭按钮只派发 request-shutdown，确认框由同一个 overlay 宿
   const button = shutdownButtonIn(renderUntilStable(section.component, {}))
   dispatchedTypes.length = 0
   button.props.onClick()
-  assert.deepEqual(dispatchedTypes, ['dsh-agent-control:request-shutdown'], '★ 按钮只派发关闭请求')
+  assert.deepEqual(dispatchedTypes, ['dsh-plugin-besket:request-shutdown'], '★ 按钮只派发关闭请求')
   assert.equal(restartApi().snapshot().phase, 'idle', '派发本身不改状态')
 
   // 宿主收到请求 → 同一个宿主渲染确认框
@@ -2606,7 +2606,7 @@ test('关闭被接受后立刻进 closing：横幅说明、状态请求失败不
   const overlay = registrations.find((entry) => entry.name === 'shell.overlay')
   renderComponent(overlay.component, {})
   const onShutdownRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-shutdown')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-shutdown')?.handler
   assert.equal(typeof onShutdownRequest, 'function', '宿主必须监听 request-shutdown')
 
   const timers = stubTimers()
@@ -2632,7 +2632,7 @@ test('关闭被接受后立刻进 closing：横幅说明、状态请求失败不
 
     broadcastRestartChanged(browser.listeners)
     const closing = renderUntilStable(overlay.component, {})
-    const card = findByClass(closing, 'dsh-agent-control-banner-card')
+    const card = findByClass(closing, 'dsh-plugin-besket-banner-card')
     assert.ok(card, '★ 关闭期间必须有非阻塞横幅')
     assert.ok(collectText(card).join('\n').includes('DSH 正在关闭…'), '横幅要说清正在关闭')
 
@@ -2666,7 +2666,7 @@ test('关闭被接受后立刻进 closing：横幅说明、状态请求失败不
     assert.equal(restartApi().snapshot().phase, 'closed')
     broadcastRestartChanged(browser.listeners)
     const closed = renderUntilStable(overlay.component, {})
-    const closedCard = findByClass(closed, 'dsh-agent-control-banner-card')
+    const closedCard = findByClass(closed, 'dsh-plugin-besket-banner-card')
     assert.ok(closedCard, '落定之后横幅仍然在（面板关掉时看得见）')
     const closedText = collectText(closedCard).join('\n')
     assert.ok(closedText.includes('实例已关闭'), '★ 横幅要改说「实例已关闭」')
@@ -2728,7 +2728,7 @@ test('关闭被拒：宿主的原因留在弹窗里，阶段退回确认态（�
   renderComponent(overlay.component, {})
   await restartApi().poll({ force: true })
   await flush()
-  browser.listeners.find((item) => item.type === 'dsh-agent-control:request-shutdown')?.handler()
+  browser.listeners.find((item) => item.type === 'dsh-plugin-besket:request-shutdown')?.handler()
   await restartApi().submitShutdown()
   await flush()
 
@@ -2764,7 +2764,7 @@ test('关不掉（请求一直没有回应）：弹窗给「重试」与「关�
   const overlay = registrations.find((entry) => entry.name === 'shell.overlay')
   renderComponent(overlay.component, {})
   const onShutdownRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-shutdown')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-shutdown')?.handler
 
   const timers = stubTimers()
   const openFailedDialog = async () => {
@@ -2865,7 +2865,7 @@ test('两个按钮互斥：任一流程占着界面时，另一个按钮禁用',
 
 test('拿不到原生原语时关闭行照常工作：两个危险按钮都退回自带 button（AGENTS 3.7 不回归）', async () => {
   const originalLoader = globalThis.window.__ModuleLoader__
-  const originalExpose = globalThis.window.__dshAgentControl
+  const originalExpose = globalThis.window.__dshBesket
   let fallbackApply
   globalThis.window.__ModuleLoader__ = {
     load(spec) {
@@ -2884,21 +2884,21 @@ test('拿不到原生原语时关闭行照常工作：两个危险按钮都退�
     const section = registrations.find((entry) => entry.name === 'settings.section')
     const tree = renderComponent(section.component, {})
 
-    const danger = findAllByClass(tree, 'dsh-agent-control-danger')
+    const danger = findAllByClass(tree, 'dsh-plugin-besket-danger')
     assert.equal(danger.length, 2, '★ 重启与关闭两个按钮都要画出来')
     for (const button of danger) {
       assert.equal(button.type, 'button', '★ 都退回自带 button（不是崩掉，也不是空白）')
-      assert.match(button.props.className, /dsh-agent-control-button/, '兜底按钮带自己的类名（度量照抄原生）')
+      assert.match(button.props.className, /dsh-plugin-besket-button/, '兜底按钮带自己的类名（度量照抄原生）')
     }
     assert.deepEqual(danger.map((button) => button.children[1]), ['重启 DSH', '关闭 DSH'], '两个按钮的文案')
 
     // 关闭按钮的功能不因兜底而丢：照样只派发意图。
     dispatchedTypes.length = 0
     danger[1].props.onClick()
-    assert.deepEqual(dispatchedTypes, ['dsh-agent-control:request-shutdown'])
+    assert.deepEqual(dispatchedTypes, ['dsh-plugin-besket:request-shutdown'])
   } finally {
     globalThis.window.__ModuleLoader__ = originalLoader
-    globalThis.window.__dshAgentControl = originalExpose
+    globalThis.window.__dshBesket = originalExpose
   }
 })
 
@@ -2948,7 +2948,7 @@ test('关闭弹窗三种形状：确认型要勾选，requested / closing 是信
   const overlay = registrations.find((entry) => entry.name === 'shell.overlay')
   renderComponent(overlay.component, {})
   const onShutdownRequest = browser.listeners
-    .find((item) => item.type === 'dsh-agent-control:request-shutdown')?.handler
+    .find((item) => item.type === 'dsh-plugin-besket:request-shutdown')?.handler
   assert.equal(typeof onShutdownRequest, 'function', '宿主必须监听 request-shutdown')
 
   // ① shutdown-confirming：确认型（原生 RiskConfirmation），勾选之前确认不可用。
@@ -3061,13 +3061,13 @@ test('关闭落定（closed）：模态说「实例已关闭，可以关掉这�
     '★ 收掉之后模态不再出现',
   )
   assert.equal(restartApi().snapshot().phase, 'closed', '收掉的是模态，不是状态')
-  assert.ok(findByClass(dismissed, 'dsh-agent-control-banner-card'), '★ 横幅还在页面上：收掉模态不丢信息')
+  assert.ok(findByClass(dismissed, 'dsh-plugin-besket-banner-card'), '★ 横幅还在页面上：收掉模态不丢信息')
   restartApi().reset()
 })
 
 test('原生 Modal 拿不到时，信息型模态仍然退回自带的整页覆盖层（AGENTS 3.7 不回归）', async () => {
   const originalLoader = globalThis.window.__ModuleLoader__
-  const originalExpose = globalThis.window.__dshAgentControl
+  const originalExpose = globalThis.window.__dshBesket
   let fallbackApply
   globalThis.window.__ModuleLoader__ = {
     load(spec) {
@@ -3105,7 +3105,7 @@ test('原生 Modal 拿不到时，信息型模态仍然退回自带的整页覆�
     assert.equal(countClickables(infoModal), 0, '★ 兜底里也不给按钮')
 
     // 兜底控件自己的契约：只说话；按钮一律由调用方作为 children 传进来。
-    const { FallbackInfoModal } = globalThis.window.__dshAgentControl.fallbacks
+    const { FallbackInfoModal } = globalThis.window.__dshBesket.fallbacks
     assert.equal(typeof FallbackInfoModal, 'function')
     assert.equal(FallbackInfoModal({ open: false }), null, '关着的时候什么都不渲染')
     const manual = FallbackInfoModal({
@@ -3119,7 +3119,7 @@ test('原生 Modal 拿不到时，信息型模态仍然退回自带的整页覆�
     assert.equal(countClickables(manual), 0, '★ 兜底卡片不会凭空多出一个关闭按钮')
   } finally {
     globalThis.window.__ModuleLoader__ = originalLoader
-    globalThis.window.__dshAgentControl = originalExpose
+    globalThis.window.__dshBesket = originalExpose
   }
 })
 
@@ -3135,7 +3135,7 @@ test('原生 Modal 拿不到时，信息型模态仍然退回自带的整页覆�
 /** 把 bundle 重新加载一份（新的模块实例 = 新的探针状态），返回它的 apply。 */
 async function loadBundleCopy(tag, fetchImpl) {
   const originalLoader = globalThis.window.__ModuleLoader__
-  const originalExpose = globalThis.window.__dshAgentControl
+  const originalExpose = globalThis.window.__dshBesket
   const originalFetch = globalThis.fetch
   let probeApply
   globalThis.window.__ModuleLoader__ = {
@@ -3150,7 +3150,7 @@ async function loadBundleCopy(tag, fetchImpl) {
     restore() {
       globalThis.window.__ModuleLoader__ = originalLoader
       globalThis.fetch = originalFetch
-      globalThis.window.__dshAgentControl = originalExpose
+      globalThis.window.__dshBesket = originalExpose
     },
   }
 }
@@ -3169,12 +3169,12 @@ test('组件探针：只关掉重启时，设置页不注册、重启界面不�
     await copy.apply(makeContext())
 
     assert.deepEqual(probed.sort(), [
-      '/api/agent-control/approve/status',
-      '/api/agent-control/cost/status',
-      '/api/agent-control/notify/status',
-      '/api/agent-control/restart/status',
-      '/api/agent-control/session/status',
-      '/api/agent-control/turn/status',
+      '/api/besket/approve/status',
+      '/api/besket/cost/status',
+      '/api/besket/notify/status',
+      '/api/besket/restart/status',
+      '/api/besket/session/status',
+      '/api/besket/turn/status',
     ], '六个组件各探一次（同源只读 GET）')
     assert.deepEqual(slotInjections.sort(), [
       'contextMenu.icon',
@@ -3188,9 +3188,9 @@ test('组件探针：只关掉重启时，设置页不注册、重启界面不�
     ], '★ 关掉重启后设置页只剩提醒、花费与自动审批三节')
     assert.equal(registrations.filter((entry) => entry.name === 'settings.section').length, 3,
       '关掉重启就只剩提醒、花费与自动审批三节')
-    assert.equal(registrations.some((entry) => entry.options.id === 'agent-control-restart'), false,
+    assert.equal(registrations.some((entry) => entry.options.id === 'besket-restart'), false,
       '★ 关掉重启就不该注册热重启那一节')
-    assert.deepEqual(globalThis.window.__dshAgentControl.features(), {
+    assert.deepEqual(globalThis.window.__dshBesket.features(), {
       session: true,
       turn: true,
       restart: false,
@@ -3217,7 +3217,7 @@ test('组件探针：全部探不到（网络错误）时一个槽位都不注�
 
     assert.deepEqual(slotInjections, [], '★ 一个组件都探不到时不该注册任何槽位')
     assert.deepEqual(registrations, [])
-    assert.deepEqual(globalThis.window.__dshAgentControl.features(), {
+    assert.deepEqual(globalThis.window.__dshBesket.features(), {
       session: false,
       turn: false,
       restart: false,
@@ -3236,7 +3236,7 @@ test('组件探针：全部探不到（网络错误）时一个槽位都不注�
 
 /** bundle 暴露的提醒与花费排障抓手（两行共用的纯函数与设置都在它上面）。 */
 function observeApi() {
-  const expose = globalThis.window.__dshAgentControl
+  const expose = globalThis.window.__dshBesket
   assert.ok(expose?.observe, 'bundle 要暴露 observe 排障抓手')
   return expose.observe
 }
@@ -3404,6 +3404,28 @@ test('设置：保存 / 读取 / 恢复默认，读写的是浏览器本地存�
   }
 })
 
+test('改名兼容：新键读不到时退回旧键 dsh-agent-control:observe，保存后写新键', () => {
+  const api = observeApi()
+  const store = new Map([['dsh-agent-control:observe', JSON.stringify({ chime: false, cost: false, sound: 'bell' })]])
+  globalThis.window.localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)) },
+    removeItem: (key) => { store.delete(key) },
+  }
+  try {
+    api.reset()
+    const restored = api.prefs()
+    assert.equal(restored.chime, false, '旧键里的 chime 要读出来')
+    assert.equal(restored.cost, false, '旧键里的 cost 要读出来')
+    assert.equal(restored.sound, 'bell')
+    api.save({ volume: 0.4 })
+    assert.ok(store.has('dsh-plugin-besket:observe'), '保存后写到新键')
+  } finally {
+    delete globalThis.window.localStorage
+    api.reset()
+  }
+})
+
 test('完成铃声：只在 running 由真变假的边沿响一次，首次快照与重复快照都不响', () => {
   const api = observeApi()
   const started = []
@@ -3467,7 +3489,7 @@ test('完成铃声：只在 running 由真变假的边沿响一次，首次快�
 
 test('每轮花费徽章：有精确用量时显示金额，设置里关掉后不渲染', async () => {
   await loaded.apply(makeContext())
-  const entry = registrations.find((item) => item.options.id === 'agent-control-turn-cost')
+  const entry = registrations.find((item) => item.options.id === 'besket-turn-cost')
   assert.ok(entry, 'observe 可用时要注册花费徽章')
   const turn = {
     turn: 3,
@@ -3487,7 +3509,7 @@ test('每轮花费徽章：有精确用量时显示金额，设置里关掉后�
     api.save({ cost: true, pricing: null })
     const tree = renderComponent(entry.component, { turn })
     assert.ok(tree, '应当渲染花费徽章')
-    assert.equal(tree.props['data-agent-control-turn-cost'], 'known')
+    assert.equal(tree.props['data-besket-turn-cost'], 'known')
     assert.match(String(tree.children?.[0] ?? ''), /^¥/, '徽章上显示的是一行金额')
 
     api.save({ cost: false })
@@ -3507,14 +3529,14 @@ test('组件探针：只关掉提醒时，铃声设置节不注册，但花费�
   })
   try {
     await copy.apply(makeContext())
-    assert.equal(registrations.some((item) => item.options.id === 'agent-control-notify'), false,
+    assert.equal(registrations.some((item) => item.options.id === 'besket-notify'), false,
       '★ 关掉提醒后不该注册铃声设置节')
-    assert.equal(registrations.some((item) => item.options.id === 'agent-control-turn-cost'), true,
+    assert.equal(registrations.some((item) => item.options.id === 'besket-turn-cost'), true,
       '花费徽章属于另一行，不受影响')
-    assert.equal(registrations.some((item) => item.options.id === 'agent-control-cost'), true,
+    assert.equal(registrations.some((item) => item.options.id === 'besket-cost'), true,
       '花费设置节同样不受影响')
-    assert.equal(globalThis.window.__dshAgentControl.features().notify, false)
-    assert.equal(globalThis.window.__dshAgentControl.features().cost, true)
+    assert.equal(globalThis.window.__dshBesket.features().notify, false)
+    assert.equal(globalThis.window.__dshBesket.features().cost, true)
   } finally {
     copy.restore()
   }
@@ -3529,14 +3551,14 @@ test('组件探针：只关掉花费时，徽章与花费设置节都不注册�
   })
   try {
     await copy.apply(makeContext())
-    assert.equal(registrations.some((item) => item.options.id === 'agent-control-turn-cost'), false,
+    assert.equal(registrations.some((item) => item.options.id === 'besket-turn-cost'), false,
       '★ 关掉花费后不该注册花费徽章')
-    assert.equal(registrations.some((item) => item.options.id === 'agent-control-cost'), false,
+    assert.equal(registrations.some((item) => item.options.id === 'besket-cost'), false,
       '★ 关掉花费后不该注册花费设置节')
-    assert.equal(registrations.some((item) => item.options.id === 'agent-control-notify'), true,
+    assert.equal(registrations.some((item) => item.options.id === 'besket-notify'), true,
       '铃声设置节属于另一行，不受影响')
-    assert.equal(globalThis.window.__dshAgentControl.features().cost, false)
-    assert.equal(globalThis.window.__dshAgentControl.features().notify, true)
+    assert.equal(globalThis.window.__dshBesket.features().cost, false)
+    assert.equal(globalThis.window.__dshBesket.features().notify, true)
   } finally {
     copy.restore()
   }
@@ -3716,7 +3738,7 @@ test('系统通知：设置节里能渲染开关与权限状态，未授权时�
   const fake = installFakeNotification('default', shown, requests)
   try {
     await loaded.apply(makeContext())
-    const entry = registrations.find((item) => item.options.id === 'agent-control-notify')
+    const entry = registrations.find((item) => item.options.id === 'besket-notify')
     assert.ok(entry, 'notify 行可用时要注册设置节')
     const tree = renderComponent(entry.component, {})
     const text = JSON.stringify(tree)
@@ -3737,12 +3759,12 @@ test('设置页的开关是 role=switch 的按钮（不再是 checkbox），权�
     api.save({ chime: true, volume: 0.6, systemNotify: false, cost: true })
     await loaded.apply(makeContext())
 
-    const notify = registrations.find((item) => item.options.id === 'agent-control-notify')
+    const notify = registrations.find((item) => item.options.id === 'besket-notify')
     const tree = renderComponent(notify.component, {})
 
     // 原生 Switch 在场时，树里留下的是「函数组件 + props」这一层（假 React 不展开函数组件），
     // 所以按组件名认，而不是按它渲染出来的节点类型认。
-    assert.equal(globalThis.window.__dshAgentControl.usingNativeSwitch(), true, '这次用的是原生 Switch')
+    assert.equal(globalThis.window.__dshBesket.usingNativeSwitch(), true, '这次用的是原生 Switch')
     const isSwitch = (element) => typeof element.type === 'function'
       && element.type.name === 'Switch'
       && element.props !== null && typeof element.props === 'object'
@@ -3768,17 +3790,17 @@ test('设置页的开关是 role=switch 的按钮（不再是 checkbox），权�
     assert.equal(findAll(tree, (element) => element.type === 'label').length, 0, '★ 不再用 label 包控件')
 
     // 权限状态是独立的辅助文案（12/18 tertiary）。
-    const hints = findAll(tree, (element) => element.props?.className === 'dsh-agent-control-observe-hint')
+    const hints = findAll(tree, (element) => element.props?.className === 'dsh-plugin-besket-observe-hint')
     assert.equal(hints.length, 1, '权限状态要有自己的一行辅助文案')
     assert.equal(collectText(hints[0]).join(''), '尚未授权')
 
     // 滑块仍是原生 range（无障碍与键盘行为都来自它），已填充比例走行内自定义属性。
     const ranges = findAll(tree, (element) => element.type === 'input' && element.props?.type === 'range')
     assert.equal(ranges.length, 1)
-    assert.equal(String(ranges[0].props.style['--dsh-agent-control-range-fill']), '60%')
+    assert.equal(String(ranges[0].props.style['--dsh-plugin-besket-range-fill']), '60%')
 
     // 花费那一节的开关同样是原生 Switch。
-    const cost = registrations.find((item) => item.options.id === 'agent-control-cost')
+    const cost = registrations.find((item) => item.options.id === 'besket-cost')
     const costTree = renderComponent(cost.component, {})
     const costSwitches = findAll(costTree, isSwitch)
     assert.equal(costSwitches.length, 1, '每轮花费只有一个开关')
@@ -3792,7 +3814,7 @@ test('设置页的开关是 role=switch 的按钮（不再是 checkbox），权�
 })
 
 test('开关：拿不到原生 Switch 时，兜底仍是 button[role=switch]，onChange 交出的是新值', () => {
-  const { FallbackSwitch } = globalThis.window.__dshAgentControl.fallbacks
+  const { FallbackSwitch } = globalThis.window.__dshBesket.fallbacks
   assert.equal(typeof FallbackSwitch, 'function', '兜底开关要挂在排障抓手上')
 
   const changes = []
@@ -3802,11 +3824,11 @@ test('开关：拿不到原生 Switch 时，兜底仍是 button[role=switch]，o
   assert.equal(off.props.role, 'switch')
   assert.equal(off.props['aria-checked'], false, '关着时 aria-checked=false')
   assert.equal(off.props['aria-label'], '任务完成提醒', '没有可见文案的开关必须带 aria-label')
-  assert.match(String(off.props.className), /dsh-agent-control-switch/)
+  assert.match(String(off.props.className), /dsh-plugin-besket-switch/)
   // 结构照官方原语：一个 span 滑块，而不是 ::after 伪元素。
   assert.equal(off.children.length, 1)
   assert.equal(off.children[0].type, 'span')
-  assert.equal(off.children[0].props.className, 'dsh-agent-control-switch-thumb')
+  assert.equal(off.children[0].props.className, 'dsh-plugin-besket-switch-thumb')
   off.props.onClick()
   assert.deepEqual(changes, [true], '★ 点一下交出新值 true（与原生 Switch 同一套语义）')
 
@@ -3841,7 +3863,7 @@ test('系统通知：点「测试通知」会真的发出一条并给出结果�
   const fake = installFakeNotification('granted', shown, requests)
   try {
     await loaded.apply(makeContext())
-    const entry = registrations.find((item) => item.options.id === 'agent-control-notify')
+    const entry = registrations.find((item) => item.options.id === 'besket-notify')
     assert.ok(entry, 'notify 行可用时要注册设置节')
 
     // 已授权：按钮可点，点一次弹一条，并显示「已发出」。
@@ -3911,32 +3933,32 @@ test('注入的样式表里没有未插值的模板尾巴，关键控件规则�
     // 每条都注明抄的是哪个官方组件的哪条规则（数值来自运行中的页面里的样式表）。
     for (const selector of [
       // 花费徽章 = 官方「用量」按钮（TurnUsagePanel.module.css 的 .trigger）。
-      '.dsh-agent-control-cost{min-width:0;box-sizing:border-box;display:inline-flex;',
-      '.dsh-agent-control-cost:hover{background:var(--dsw-alias-interactive-bg-hover);',
-      '.dsh-agent-control-cost[data-agent-control-turn-cost="unknown"]{',
+      '.dsh-plugin-besket-cost{min-width:0;box-sizing:border-box;display:inline-flex;',
+      '.dsh-plugin-besket-cost:hover{background:var(--dsw-alias-interactive-bg-hover);',
+      '.dsh-plugin-besket-cost[data-besket-turn-cost="unknown"]{',
       // 设置行 = PreferenceRow.module.css（8px 间距、标题 400 14/22、描述 tertiary 12/18）。
-      '.dsh-agent-control-row{display:flex;align-items:center;gap:8px;padding:16px 0;',
-      '.dsh-agent-control-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding-right:48px}',
-      '.dsh-agent-control-row-title{color:var(--dsw-alias-label-primary);font-size:14px;font-weight:400;line-height:22px}',
-      '.dsh-agent-control-row-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;',
+      '.dsh-plugin-besket-row{display:flex;align-items:center;gap:8px;padding:16px 0;',
+      '.dsh-plugin-besket-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding-right:48px}',
+      '.dsh-plugin-besket-row-title{color:var(--dsw-alias-label-primary);font-size:14px;font-weight:400;line-height:22px}',
+      '.dsh-plugin-besket-row-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;',
       // 输入类 = ModelsSection.module.css 的 .input / select.input / .selectInput。
-      '.dsh-agent-control-observe-select{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);',
+      '.dsh-plugin-besket-observe-select{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);',
       'background-image:url("data:image/svg+xml,',
-      '.dsh-agent-control-observe-select:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}',
-      '.dsh-agent-control-observe-textarea:focus{',
+      '.dsh-plugin-besket-observe-select:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}',
+      '.dsh-plugin-besket-observe-textarea:focus{',
       // 开关 = 原语库的 _switch_1ik0f_5 / _thumb_1ik0f_33。
-      '.dsh-agent-control-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;',
-      '.dsh-agent-control-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary)}',
-      '.dsh-agent-control-switch[aria-checked=true] .dsh-agent-control-switch-thumb{transform:translate(16px)}',
-      '.dsh-agent-control-switch:focus-visible{',
-      '.dsh-agent-control-switch-thumb{display:block;width:16px;height:16px;border-radius:50%;',
+      '.dsh-plugin-besket-switch{box-sizing:border-box;position:relative;flex:0 0 auto;width:36px;',
+      '.dsh-plugin-besket-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary)}',
+      '.dsh-plugin-besket-switch[aria-checked=true] .dsh-plugin-besket-switch-thumb{transform:translate(16px)}',
+      '.dsh-plugin-besket-switch:focus-visible{',
+      '.dsh-plugin-besket-switch-thumb{display:block;width:16px;height:16px;border-radius:50%;',
       // 自绘滑块（官方没有对应控件，按官方 token 画）。
-      '.dsh-agent-control-observe-range{appearance:none;-webkit-appearance:none;box-sizing:border-box;',
-      '.dsh-agent-control-observe-range::-webkit-slider-thumb{',
+      '.dsh-plugin-besket-observe-range{appearance:none;-webkit-appearance:none;box-sizing:border-box;',
+      '.dsh-plugin-besket-observe-range::-webkit-slider-thumb{',
       // 会话菜单兜底项 = 原语库 Menu.module.css 的 .item / .itemIcon / .itemLabel / .danger。
-      '.dsh-agent-control-menu-item{display:flex;align-items:center;gap:6px;',
-      '.dsh-agent-control-menu-item-icon{display:inline-flex;flex:none;width:14px;height:14px;',
-      '.dsh-agent-control-menu-item-danger,.dsh-agent-control-menu-item-danger .dsh-agent-control-menu-item-icon{color:var(--dsw-alias-state-error-primary)}',
+      '.dsh-plugin-besket-menu-item{display:flex;align-items:center;gap:6px;',
+      '.dsh-plugin-besket-menu-item-icon{display:inline-flex;flex:none;width:14px;height:14px;',
+      '.dsh-plugin-besket-menu-item-danger,.dsh-plugin-besket-menu-item-danger .dsh-plugin-besket-menu-item-icon{color:var(--dsw-alias-state-error-primary)}',
     ]) {
       assert.ok(css.includes(selector), '样式表里缺少规则：' + selector)
     }

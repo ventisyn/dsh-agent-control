@@ -16,7 +16,7 @@ DSH **没有内置的重启能力**：`dsh` 启动器只负责把 profile 启动
 ```
 旧进程：写 spec.json → spawn(detached, stdio:'ignore') 辅助进程 → 等本轮结束（工具路径）→ ctx.appExit(0)
 辅助进程（活在旧进程之外）：等旧 pid 退出 → 等端口释放 → 按重放的启动规格 spawn 新进程
-                          → 轮询 /api/agent-control/restart/status 等 bootId 变化 → 写 last.json → 退出
+                          → 轮询 /api/besket/restart/status 等 bootId 变化 → 写 last.json → 退出
 新进程：读 pending.json → 拉起会话 → 投递续作消息 → 删 pending
 ```
 
@@ -32,7 +32,7 @@ DSH **没有内置的重启能力**：`dsh` 启动器只负责把 profile 启动
 
 ## 后果
 
-- **必须落盘交接文件**（`<DSH_HOME>/agent-control/restart/`）：新进程在旧进程死后才存在，除了磁盘没有别的通道。这是 AGENTS.md 3.8「插件不落任何数据文件」的**唯一受控例外**，边界写在那里。
+- **必须落盘交接文件**（`<DSH_HOME>/besket/restart/`）：新进程在旧进程死后才存在，除了磁盘没有别的通道。这是 AGENTS.md 3.8「插件不落任何数据文件」的**唯一受控例外**，边界写在那里。
 - **辅助进程的 stdio 不能用管道**：它要活过父进程，而管道句柄会把两者绑在一起；本机沙箱下管道还会直接失败（AGENTS.local.md 第 2 节）。因此统一用文件描述符重定向到日志文件。
 - **必须先让工具结果落盘再退出**：工具调用没有对应结果就进程死亡，会话日志尾部不合法（AGENTS.md 坑 ⑪）。所以工具路径是「返回结果 + `concludeTurn()`」之后，再由后台任务等 `whenIdle()` 与 `flush() === true` 双门，才真正退出。
 - **停机时间由新进程启动耗时主导**（实测 6–10 秒，其中约 4 秒是 DSH 自身启动），不是由旧进程关停主导（实测 0.65 秒释放端口）。UI 文案与 `expectedDowntimeSeconds` 按这个量级给。

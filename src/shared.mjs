@@ -6,10 +6,10 @@
  */
 
 /** 插件名：bundle patch 行 id、loader 注册 id、日志前缀都用它。 */
-export const PLUGIN_NAME = 'dsh-agent-control'
+export const PLUGIN_NAME = 'dsh-plugin-besket'
 
 /** HTTP 路由前缀。自建路由不经 harness 鉴权链路（见 AGENTS.md 3.5，细则 docs/CONTRACT.md 第 1 节）。 */
-export const API_PREFIX = '/api/agent-control'
+export const API_PREFIX = '/api/besket'
 
 export const PATHS = {
   sessions: `${API_PREFIX}/sessions`,
@@ -50,7 +50,7 @@ export const PATHS = {
  *
  * 名字刻意不带 `dsh-` 前缀：那个前缀是官方包名空间，这是本插件自己的服务。
  */
-export const CORE_SERVICE = 'agentControlCore'
+export const CORE_SERVICE = 'besketCore'
 
 /**
  * 五个可以**单独开关**的组件：插件列表里各占一行（`cordis.patch.yml` 的 `insert:`），

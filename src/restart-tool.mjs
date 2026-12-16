@@ -237,8 +237,8 @@ export function createRestartState(ctx, options = {}) {
  *
  * 未知值一律回退 `ask`：配置写错一个词就变成「免审批重启」是不可接受的，宁可多问一次。
  *
- * **审批策略配在哪一行**：组件化之后「热重启」有自己的行（`agent-control-restart`），而
- * `approval` 历史上写在主行（`agent-control`）上。所以先看**拥有这个组件的那一行**，它没写时
+ * **审批策略配在哪一行**：组件化之后「热重启」有自己的行（`besket-restart`），而
+ * `approval` 历史上写在主行（`besket`）上。所以先看**拥有这个组件的那一行**，它没写时
  * 回退到主行的配置——否则把组件拆出去之后，用户在旧配置里写的 `approval: auto` 会被静默忽略、
  * 又变回每次都要审批（配置漂移，且不报错）。
  *
@@ -398,7 +398,7 @@ function appExitOf(ctx, deps) {
  * 「来源 + 凭据」的准入，旧的 `ctx.connection.requestRejection` 已移除（AGENTS.md 3.5，
  * 细则 docs/CONTRACT.md 第 1 节）。这里保留本插件自己的第二道：
  * `origin` 存在时它的 host 必须等于 `host` 头；`origin` 缺失时必须带自定义头
- * `x-dsh-agent-control: 1`。
+ * `x-dsh-plugin-besket: 1`。
  *
  * @param {Readonly<Record<string, string | string[] | undefined>> | undefined} headers - 请求头。
  * @returns {403 | undefined} 拒绝状态；`undefined` = 放行。
@@ -417,7 +417,7 @@ export function checkRestartTrust(headers) {
     if (host === '' || originHost !== host) return 403
     return undefined
   }
-  return headerValue(headers, 'x-dsh-agent-control') === '1' ? undefined : 403
+  return headerValue(headers, 'x-dsh-plugin-besket') === '1' ? undefined : 403
 }
 
 /**

@@ -3,7 +3,7 @@
  *
  * 覆盖四件事：
  *   1. 五个子插件行各自只注册自己那几条路由（可以单独存在，不依赖主入口）；
- *   2. 主入口（只有一行 `agent-control` 的旧 profile）把五个组件全装上，且每条路由 / 工具**只注册一次**；
+ *   2. 主入口（只有一行 `besket` 的旧 profile）把五个组件全装上，且每条路由 / 工具**只注册一次**；
  *   3. 六行都在的 profile（真实默认配置）里，主入口让开、子行自己装，**没有任何重复注册**；
  *   4. `config.enabled: false` ⇒ 这个子插件零注册、零订阅、不抛错。
  * 外加一条纯解析断言：`cordis.patch.yml` 的组件行 id 唯一、name 能在 `package.json` 的 exports 里解析。
@@ -148,7 +148,7 @@ async function callRoute(system, routePath, { method = 'GET', body = '' } = {}) 
 
 /** 造一个临时 DSH_HOME（热重启那部分要读状态目录，绝不能碰真实的）。 */
 function tempHome(t) {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-agent-control-features-'))
+  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-plugin-besket-features-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   return home
 }
@@ -184,7 +184,7 @@ test('只加载 session 子插件：只注册它自己那三条路由，别的�
   sessionRow.apply(row.ctx, undefined, env)
 
   assert.deepEqual([...system.routes.keys()].sort(), ROUTES.session.map(keyOf).sort())
-  assert.deepEqual(row.effects.map((label) => label.replace(/^dsh-agent-control: /, '')).sort(),
+  assert.deepEqual(row.effects.map((label) => label.replace(/^dsh-plugin-besket: /, '')).sort(),
     [
       'claim session',
       `GET ${FEATURES.session.probe}`,
@@ -230,7 +230,7 @@ test('只加载 notify 子插件：只有那一条只读探针，没有 POST 路
   notifyRow.apply(row.ctx, undefined, env)
 
   assert.deepEqual([...system.routes.keys()].sort(), ROUTES.notify.map(keyOf).sort())
-  assert.deepEqual(row.effects.map((label) => label.replace(/^dsh-agent-control: /, '')).sort(),
+  assert.deepEqual(row.effects.map((label) => label.replace(/^dsh-plugin-besket: /, '')).sort(),
     ['claim notify', `GET ${FEATURES.notify.probe}`].sort(),
     '一条探针一条 effect（disposer 交给 ctx.effect）+ 一条认领释放')
 
@@ -253,7 +253,7 @@ test('只加载 cost 子插件：只有那一条只读探针，没有 POST 路�
   costRow.apply(row.ctx, undefined, env)
 
   assert.deepEqual([...system.routes.keys()].sort(), ROUTES.cost.map(keyOf).sort())
-  assert.deepEqual(row.effects.map((label) => label.replace(/^dsh-agent-control: /, '')).sort(),
+  assert.deepEqual(row.effects.map((label) => label.replace(/^dsh-plugin-besket: /, '')).sort(),
     ['claim cost', `GET ${FEATURES.cost.probe}`].sort(),
     '一条探针一条 effect（disposer 交给 ctx.effect）+ 一条认领释放')
 
@@ -282,7 +282,7 @@ test('组件的只读探针：只读、200、`{ ok: true, enabled: true }`，且
 })
 
 // ---------------------------------------------------------------------------
-// 2. 主入口（只有一行 agent-control 的旧 profile）
+// 2. 主入口（只有一行 besket 的旧 profile）
 // ---------------------------------------------------------------------------
 
 test('主入口：六个组件共 13 条路由各一次（含六条探针），工具一次，没有重复注册', (t) => {
@@ -327,7 +327,7 @@ test('主入口 + 五个子插件行（六行都在的真实配置）：每条�
   // 假 loader：六行都在。主入口见到某个组件行存在时让开，由那一行自己装。
   const loader = {
     entries: () => [
-      { options: { name: 'dsh-agent-control' } },
+      { options: { name: 'dsh-plugin-besket' } },
       { options: { name: FEATURES.session.plugin } },
       { options: { name: FEATURES.turn.plugin } },
       { options: { name: FEATURES.restart.plugin } },
@@ -541,27 +541,27 @@ test('cordis.patch.yml：七行的 id 唯一、name 能在 package.json 的 expo
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
 
   assert.deepEqual(rows.map((row) => row.id), [
-    'agent-control',
-    'agent-control-session',
-    'agent-control-turn',
-    'agent-control-restart',
-    'agent-control-notify',
-    'agent-control-cost',
-    'agent-control-approve',
+    'besket',
+    'besket-session',
+    'besket-turn',
+    'besket-restart',
+    'besket-notify',
+    'besket-cost',
+    'besket-approve',
   ], '七行的顺序与 id')
   assert.equal(new Set(rows.map((row) => row.id)).size, 7, '行 id 必须唯一')
   assert.equal(new Set(rows.map((row) => row.name)).size, 7, '行 name 必须唯一')
 
   // 主行不许改名：升级时 profile 里那条同 id 的行会失配（见 AGENTS.md 3.10）。
-  assert.equal(rows[0].name, 'dsh-agent-control')
+  assert.equal(rows[0].name, 'dsh-plugin-besket')
   assert.equal(rows[0].config.approval, 'ask')
   assert.deepEqual(rows.slice(1).map((row) => row.name), [
-    'dsh-agent-control/session',
-    'dsh-agent-control/turn',
-    'dsh-agent-control/restart',
-    'dsh-agent-control/notify',
-    'dsh-agent-control/cost',
-    'dsh-agent-control/approve',
+    'dsh-plugin-besket/session',
+    'dsh-plugin-besket/turn',
+    'dsh-plugin-besket/restart',
+    'dsh-plugin-besket/notify',
+    'dsh-plugin-besket/cost',
+    'dsh-plugin-besket/approve',
   ])
 
   /** 把插件行的模块名解析到本包 exports 里的文件。 */
@@ -591,5 +591,5 @@ test('六个子插件导出的 name 就是 patch 行里的模块名（供 loader
   assert.equal(notifyRow.name, FEATURES.notify.plugin)
   assert.equal(costRow.name, FEATURES.cost.plugin)
   assert.equal(approveRow.name, FEATURES.approve.plugin)
-  assert.equal(main.name, 'dsh-agent-control')
+  assert.equal(main.name, 'dsh-plugin-besket')
 })

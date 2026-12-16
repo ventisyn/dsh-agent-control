@@ -5,39 +5,39 @@
 ## 1. HTTP 接口（AGENTS.md 3.5）
 
 ```
-GET  /api/agent-control/sessions               # { ok, sessions: [{ sessionId, workspaceTitle, cwd, running, live, removable, reasons }] }（workspaceTitle 是工作区名，不是会话标题）
-GET  /api/agent-control/turns?sessionId=       # { ok, sessionId, turns: number[] }（该会话已删的轮次，墓碑是持久事实）
+GET  /api/besket/sessions               # { ok, sessions: [{ sessionId, workspaceTitle, cwd, running, live, removable, reasons }] }（workspaceTitle 是工作区名，不是会话标题）
+GET  /api/besket/turns?sessionId=       # { ok, sessionId, turns: number[] }（该会话已删的轮次，墓碑是持久事实）
                                                # ⚠️ 只在**活动会话**上可读：读取走 ctx.sessions.get(id)，重启后没被打开过的会话
                                                # 返回 TARGET_NOT_FOUND（与「本来就没有删除记录」同码）。答案本身是持久的：
                                                # 打开会话后与重启前逐字一致（VERIFY 第 10 节）
-GET  /api/agent-control/session/status         # { ok: true, enabled: true } ——「会话」组件的**只读可用性探针**
+GET  /api/besket/session/status         # { ok: true, enabled: true } ——「会话」组件的**只读可用性探针**
                                                # 客户端在挂载时各拉一次，探不到（404 / 鉴权 fallback）就不注册对应的界面入口（3.10）
                                                # 只读、无参数、不改状态，所以不加可信校验
-POST /api/agent-control/session/delete         # { sessionId }
-POST /api/agent-control/turn/delete            # { sessionId, assistantMessageId }
-GET  /api/agent-control/turn/status            # 「轮次」组件的只读探针（同上）
-GET  /api/agent-control/notify/status          # 「任务完成提醒」组件的只读探针（同上）；这一行在 host 端**只有这一条路由**
+POST /api/besket/session/delete         # { sessionId }
+POST /api/besket/turn/delete            # { sessionId, assistantMessageId }
+GET  /api/besket/turn/status            # 「轮次」组件的只读探针（同上）
+GET  /api/besket/notify/status          # 「任务完成提醒」组件的只读探针（同上）；这一行在 host 端**只有这一条路由**
                                                # 没有 POST、没有请求体、没有模型工具——铃声与系统通知都在浏览器里（第 6 节）
-GET  /api/agent-control/cost/status            # 「每轮花费」组件的只读探针（同上）；这一行同样**只有这一条路由**
+GET  /api/besket/cost/status            # 「每轮花费」组件的只读探针（同上）；这一行同样**只有这一条路由**
                                                # 没有 POST、没有请求体、没有模型工具——花费也在浏览器里（第 6 节）
-GET  /api/agent-control/restart/status         # { ok, bootId, pid, startedAt, port, canRestart, unsupportedReason?,
+GET  /api/besket/restart/status         # { ok, bootId, pid, startedAt, port, canRestart, unsupportedReason?,
                                                #   blockers: { sessions: [...], jobs: number }, pending, last }
                                                # 热重启：**同时是辅助进程的就绪探针**，所以它必须允许无凭据访问；
                                                # 只暴露状态，不接受任何状态变更
-POST /api/agent-control/restart                # { reason?, force? } → 202 { ok, restartId }
+POST /api/besket/restart                # { reason?, force? } → 202 { ok, restartId }
                                                # 唯一会改变进程状态的接口 ⇒ 必须过可信校验（见下）
-POST /api/agent-control/shutdown               # { }（可空体）→ 202 { ok }
+POST /api/besket/shutdown               # { }（可空体）→ 202 { ok }
                                                # 关闭整个实例（ctx.appExit(0)）。**只从界面触发**，没有对应的模型工具：
                                                # 关掉实例会让所有会话一起死且不会自动续作，这个决定只能由人来做。
                                                # 与 /restart 共用同一道可信校验；⚠️ 响应必须**先于**退出发出（见 3.9）
 ```
 
-失败一律 `{ ok: false, error: { code, message } }`，状态码由错误码映射（400 / 403 / 404 / 409 / 423 / 429 / 501）。**自建路由的准入（0.3.0-rc.3 起）**：宿主给 WebServer 路由加了 `auth` 策略，默认 `required`（要求已认证的 Peer）——`webserver/authorize` 在 handler 之前就完成来源 + 凭据检查，旧的 `ctx.connection.requestRejection` 已移除。本插件的路由都不覆盖 `auth`（沿用默认 required），只有 `GET /restart/status` 显式 `auth: 'anonymous'`（见下）。四个 POST 路由（`/session/delete`、`/turn/delete`、`/restart`、`/shutdown`）在宿主准入之后仍过本插件的 `assertTrustedJsonRequest`（`src/host-wiring.mjs`）：先可信校验、后要求 `content-type: application/json`（否则别的网页能用 `<form enctype="text/plain">` 跨站触发）。可信校验是本插件自己的兜底——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-agent-control: 1`。删除路由被拒的错误码是 `REQUEST_DENIED`（403），与 `RESTART_DENIED` / `SHUTDOWN_DENIED` 分开。`GET /sessions`、`GET /turns` 只读，不加这道校验。因此：
+失败一律 `{ ok: false, error: { code, message } }`，状态码由错误码映射（400 / 403 / 404 / 409 / 423 / 429 / 501）。**自建路由的准入（0.3.0-rc.3 起）**：宿主给 WebServer 路由加了 `auth` 策略，默认 `required`（要求已认证的 Peer）——`webserver/authorize` 在 handler 之前就完成来源 + 凭据检查，旧的 `ctx.connection.requestRejection` 已移除。本插件的路由都不覆盖 `auth`（沿用默认 required），只有 `GET /restart/status` 显式 `auth: 'anonymous'`（见下）。四个 POST 路由（`/session/delete`、`/turn/delete`、`/restart`、`/shutdown`）在宿主准入之后仍过本插件的 `assertTrustedJsonRequest`（`src/host-wiring.mjs`）：先可信校验、后要求 `content-type: application/json`（否则别的网页能用 `<form enctype="text/plain">` 跨站触发）。可信校验是本插件自己的兜底——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-plugin-besket: 1`。删除路由被拒的错误码是 `REQUEST_DENIED`（403），与 `RESTART_DENIED` / `SHUTDOWN_DENIED` 分开。`GET /sessions`、`GET /turns` 只读，不加这道校验。因此：
 
 - 请求体必须校验：字段存在、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、**首字符必须是字母或数字**、去掉 `session-` 前缀后同样如此、拒绝 `..`；否则 `.` / `session-` / `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉）、长度上限、请求体上限 64 KiB
 - **不要在 UI 之外额外暴露批量删除**，除非当轮就想清楚误删的后果
 - 端口若绑到非回环地址（`webServer.config.host` 支持 `0.0.0.0`），等于把「删除我的会话」暴露给整个网络；文档与 README 里要写明
-- **`POST /restart` 是这里唯一会改变进程状态的接口，可信校验（两个删除路由与 `/shutdown` 用的是同一道）**：宿主 WebServer 的 `auth`（默认 required）先做来源 + 凭据准入，然后本插件自己的规则——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-agent-control: 1`。缺了这道校验，任何能打开一个网页的人都能 CSRF 掉整个实例。
+- **`POST /restart` 是这里唯一会改变进程状态的接口，可信校验（两个删除路由与 `/shutdown` 用的是同一道）**：宿主 WebServer 的 `auth`（默认 required）先做来源 + 凭据准入，然后本插件自己的规则——`Origin` 存在时其 host 必须等于 `Host` 头，缺失 `Origin` 时必须带自定义头 `x-dsh-plugin-besket: 1`。缺了这道校验，任何能打开一个网页的人都能 CSRF 掉整个实例。
   - 0.3.0-rc.3 的 `auth` 默认 `required`：没有浏览器凭据的请求在 webserver 层就被 401/403 掉，到不了 handler（旧版靠 `ctx.connection.requestRejection` 做的也是这件事，接口已删）。
 - `GET /restart/status` 必须显式 `auth: 'anonymous'`：辅助进程在新进程刚起来、还没有任何凭据的时候就要靠它判断就绪，默认 `required` 会把它 401 掉、重启就永远等不到「就绪」。它只读、不改变任何状态，可以接受这个暴露面（能访问端口的人能读到 pid / 端口 / 阻塞会话 id / 最近一次结果）。
 
@@ -73,23 +73,30 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 - **host 端不 import 任何 `@deepseek-ai/*` 包**，只用 Node 内置模块与 `ctx` 上的服务。（v1.0.0 曾在 `src/tombstone.mjs` 懒加载 `@deepseek-ai/dsh-llm`，实测从插件位置**解析不到**、一直走兜底；删除事务改为自己构造消息后，这个文件已删除。）
 - **客户端 `require` 解构出来的每个东西都要假定可能不存在**：`require('@deepseek-ai/dsh-client-ui-primitives')` 包在 try/catch 里，拿不到就退回自带的内联 SVG 垃圾桶与确认框（**仍然要求显式勾选**）。这类问题在别处真实发生过：一个不存在的图标名就让组件渲染抛错（第 4 节坑 ③）。
 
-排障抓手：浏览器控制台里 `window.__dshAgentControl.usingNativePrimitives()` 告诉你这次用的是原生原语还是兜底；`window.__dshAgentControl.features()` 给出这次挂载探测到的组件开关（`true` / `false` / `null`，见 3.10）；`window.__dshAgentControl.apply` 是注册函数本体。
+排障抓手：浏览器控制台里 `window.__dshBesket.usingNativePrimitives()` 告诉你这次用的是原生原语还是兜底；`window.__dshBesket.features()` 给出这次挂载探测到的组件开关（`true` / `false` / `null`，见 3.10）；`window.__dshBesket.apply` 是注册函数本体。
 
 
 ## 4. 数据与运行环境（AGENTS.md 3.8）
 
-**这个插件自己不落任何数据文件**：没有配置、没有审计日志、没有缓存。唯一的持久事实是它写进会话日志的**墓碑**，那份数据归会话自己所有。删除操作的可观测性靠 harness 日志与接口响应，不要为了「看着专业」造一份本地流水。**唯一的例外在浏览器里**：提醒与花费两个组件的设置（铃声、音量、范围、系统通知开关、花费开关、自定义价目表）键在 `localStorage` 的 `dsh-agent-control:observe` 下——**两行共用这一份**（`observe` 只是内部统称，插件列表里没有叫它的行），它属于那个浏览器，不进 profile、不写磁盘文件，换浏览器就回到默认值（第 6 节）。
+**这个插件自己不落任何数据文件**：没有配置、没有审计日志、没有缓存。唯一的持久事实是它写进会话日志的**墓碑**，那份数据归会话自己所有。删除操作的可观测性靠 harness 日志与接口响应，不要为了「看着专业」造一份本地流水。**唯一的例外在浏览器里**：提醒与花费两个组件的设置（铃声、音量、范围、系统通知开关、花费开关、自定义价目表）键在 `localStorage` 的 `dsh-plugin-besket:observe` 下——**两行共用这一份**（`observe` 只是内部统称，插件列表里没有叫它的行），它属于那个浏览器，不进 profile、不写磁盘文件，换浏览器就回到默认值（第 6 节）。
 
-**唯一的受控例外：热重启的交接文件**（`<DSH_HOME>/agent-control/restart/`）。理由是这个功能**必须跨进程边界传递状态**——旧进程在退出前要把「重启后该做什么」交给一个还不存在的新进程，除了磁盘没有别的通道：
+**唯一的受控例外：热重启的交接文件**（`<DSH_HOME>/besket/restart/`）。理由是这个功能**必须跨进程边界传递状态**——旧进程在退出前要把「重启后该做什么」交给一个还不存在的新进程，除了磁盘没有别的通道：
 
 | 文件 | 内容 | 生命周期 |
 | --- | --- | --- |
 | `pending.json` | 待续作的会话、原因、续作说明、`restartId`、状态 | 旧进程写；**新进程读一次就删**（至多投递一次，宁可漏不重复）；超过 10 分钟视为过期直接丢弃 |
 | `spec.json` | 重放启动所需的现场：`execPath`/`execArgv`/`argv`/`cwd`/**`env`** | 辅助进程读；**新进程启动后删**（含过期清理）。含环境变量，权限收到仅当前用户，且**绝不把 env 的值写进日志**（只记变量名数量） |
 | `last.json` | 最近一次重启的结果（时间、耗时、来源、原因、续作是否投递成功） | 给设置页显示，**不删** |
-| `<DSH_HOME>/logs/agent-control-restart-<时间戳>.log` | 新进程的 stdout/stderr | 辅助进程重定向写入；排障用，中文内容按 UTF-8 读 |
+| `<DSH_HOME>/logs/besket-restart-<时间戳>.log` | 新进程的 stdout/stderr | 辅助进程重定向写入；排障用，中文内容按 UTF-8 读 |
 
 除此之外**不要再往这个目录加东西**（不要审计流水、不要历史记录）：这个例外的边界就是「跨进程交接所必需」，任何可以放在内存或日志里的东西都不该落盘。
+
+**改名（v2.0.0：`dsh-agent-control` → `dsh-plugin-besket`）的旧数据兼容**：
+
+- 旧版写入会话日志的删除摘要（`compaction/summary` 的 `provider: 'dsh-agent-control'`）仍由 `LEGACY_DELETION_PROVIDERS` 认作本插件的删除记录（只读兼容；新写入一律用 `dsh-plugin-besket`）。
+- 旧 `localStorage` 键 `dsh-agent-control:observe` 在新键读不到时兜底读取，下一次保存写新键 `dsh-plugin-besket:observe`。
+- 数据目录随名字换成 `$DSH_HOME/besket/`（`approval/`、`restart/`）、日志前缀换成 `besket-restart-*`；`$DSH_HOME/agent-control/` 下的旧运行数据不迁移、不再读取（其中的审批 `config.json` / `learning.json` 不会自动带过来）。
+- 组件行 id（`besket` / `besket-*`）与模块名（`dsh-plugin-besket/<组件>`）换新：旧 profile 里按旧 id 写下的覆盖行/开关不再匹配，升级要移除旧包、安装新包。
 
 `docs/VERIFY-*.md` 记录每次实测（第 9 节），那是给人和代理看的文档，不是运行时数据。
 
@@ -128,7 +135,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
   - 这需要启动器提供重启接口才能解决，而计划明确「不控制 DSHL、不假设它有这种接口」，所以只能文档化。
   - **本项目的决定（v1.1.0）**：**不为它加代码**——不加「自动检测到启动器托管就禁用模型工具」的开关（argv 与命令行启动完全一样，检测不可靠），也不去改写启动器的私有记录。孤儿的收尾交给设置页的「关闭实例」。
 
-**界面**：设置页一页（`settings.section`，id `agent-control-restart`）+ `shell.overlay` 里的**非阻塞横幅**。⚠️ **不做自动 `location.reload()`**——S4 实测页面会自己恢复；只有失败态里用户点「刷新页面」才 reload。横幅在设置面板打开时会被挡住（overlay 的 z-index 低于面板），进度此时显示在设置页那一行里。
+**界面**：设置页一页（`settings.section`，id `besket-restart`）+ `shell.overlay` 里的**非阻塞横幅**。⚠️ **不做自动 `location.reload()`**——S4 实测页面会自己恢复；只有失败态里用户点「刷新页面」才 reload。横幅在设置面板打开时会被挡住（overlay 的 z-index 低于面板），进度此时显示在设置页那一行里。
 
 **关闭实例**（同一页里的第二个按钮，`POST /restart` 之外的 `POST /shutdown`）：
 
@@ -143,7 +150,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 
 ## 6. 组件级开关（AGENTS.md 3.10）
 
-插件列表里本插件下有**七行**：core（`agent-control`）+ 六个组件行（`agent-control-session` /
+插件列表里本插件下有**七行**：core（`besket`）+ 六个组件行（`besket-session` /
 `-turn` / `-restart` / `-notify` / `-cost` / `-approve`）。每一行是 `cordis.patch.yml` 的 `insert:` 里一个 entry；右侧的开关调用宿主的
 `pluginManager/setPluginEnabled(entryId, enabled)`：宿主把那一行标成 `disabled` 写进 **profile 的 patch**，
 **重启实例后**生效。
@@ -157,8 +164,8 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 
 | 情形 | 谁装 |
 | --- | --- |
-| loader 的行树里有 `dsh-agent-control/<组件>` 这一行 | **那一行**（开着：它自己装；被关掉：谁都不装） |
-| 没有那一行（例如只有一行 `agent-control` 的旧 profile） | **主入口**（行为与从前完全一致） |
+| loader 的行树里有 `dsh-plugin-besket/<组件>` 这一行 | **那一行**（开着：它自己装；被关掉：谁都不装） |
+| 没有那一行（例如只有一行 `besket` 的旧 profile） | **主入口**（行为与从前完全一致） |
 
 实现要点：
 
@@ -179,25 +186,25 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
   这时直接返回——不注册路由、不注册工具、不订阅事件、也不抛错（关掉一个组件不该让实例起不来）。
   两条路都通：宿主开关写行级 `disabled`（loader 不 apply），手写 `config.enabled: false`（apply 立刻返回）。
 - **客户端靠探针判断「组件在不在」**：每个组件在自己的路由命名空间下有一条只读探针
-  （`GET /api/agent-control/session/status`、`.../turn/status`、`.../notify/status`、`.../cost/status`、`.../approve/status`；热重启复用已有的 `GET /restart/status`），
+  （`GET /api/besket/session/status`、`.../turn/status`、`.../notify/status`、`.../cost/status`、`.../approve/status`；热重启复用已有的 `GET /restart/status`），
   返回 `{ ok: true, enabled: true }`。客户端在挂载时各拉一次，**先探测、后注册**（槽位一旦注册就不能在
   运行中卸载），探不到（404 / 鉴权 fallback / 超时）就不注册对应的槽位内容；方向是安全的那一侧——
-  宁可少显示一个按钮，也不留一个点了报错的按钮。排障抓手 `window.__dshAgentControl.features()`
+  宁可少显示一个按钮，也不留一个点了报错的按钮。排障抓手 `window.__dshBesket.features()`
   给出这次探测到的开关（`true` / `false` / `null`）。
-- ⚠️ **别改主行的 id / name**（`agent-control` / `dsh-agent-control`）：宿主开关是按 id（+name）往 profile 的
+- ⚠️ **别改主行的 id / name**（`besket` / `dsh-plugin-besket`）：宿主开关是按 id（+name）往 profile 的
   patch 里写覆盖行的，改名会让升级后的旧行失配（第 4 节）。
 
 ### notify 与 cost 两行（提醒与花费）
 
-这两个组件行是六个组件行里**没有状态变更路由**的两行：`agent-control-notify` 承载任务完成提醒（铃声 + 可选的系统通知），`agent-control-cost` 承载每轮回复下方的花费估算。两件事互不相干（要铃声不要花费、或反过来都是常见用法），所以是两个**独立开关**，各有一条只读探针、各注册自己的界面入口。内部仍沿用 `observe` 作统称（`localStorage` 键与排障抓手 `window.__dshAgentControl.observe`），但**插件列表里没有叫 `observe` 的行**。
+这两个组件行是六个组件行里**没有状态变更路由**的两行：`besket-notify` 承载任务完成提醒（铃声 + 可选的系统通知），`besket-cost` 承载每轮回复下方的花费估算。两件事互不相干（要铃声不要花费、或反过来都是常见用法），所以是两个**独立开关**，各有一条只读探针、各注册自己的界面入口。内部仍沿用 `observe` 作统称（`localStorage` 键与排障抓手 `window.__dshBesket.observe`），但**插件列表里没有叫 `observe` 的行**。
 
-- **host 端各只有一条只读探针**：`GET /api/agent-control/notify/status` 与 `GET /api/agent-control/cost/status`，都返回 `{ ok: true, enabled: true }`。没有 POST、没有请求体、没有模型工具——两行都不参与删除与重启那套确认、错误码与可信校验，那几个机制是给破坏性操作用的。
-- **客户端三个槽位条目，按各自探针分别注册**：cost 行的每轮花费徽章挂在 `conversation.chat.turnTail`（`id: agent-control-turn-cost`，`order: 100`；它前面是轮次组件的已删轮次隐藏标记，`order: 90`）；notify 行的设置节进入 `settings.section`（`id: agent-control-notify`，`order: 510`）；cost 行的设置节同样进入 `settings.section`（`id: agent-control-cost`，`order: 520`）。热重启那一节是 `order: 500`。全部**先探测、后注册**（槽位一旦注册无法在运行中卸载），探不到对应行就不注册它那部分入口。
-- **设置只存 `localStorage`**（键 `dsh-agent-control:observe`，**两行共用一份设置对象**：铃声开关 / 音效 / 音量 / 范围 / 系统通知开关（`systemNotify`，缺字段按 `false` 处理）与花费开关 / 自定义价目表在同一个对象里，界面上分成两节）：插件仍然不落数据文件；关掉一行只是不订阅、不注册，不清那份设置。
+- **host 端各只有一条只读探针**：`GET /api/besket/notify/status` 与 `GET /api/besket/cost/status`，都返回 `{ ok: true, enabled: true }`。没有 POST、没有请求体、没有模型工具——两行都不参与删除与重启那套确认、错误码与可信校验，那几个机制是给破坏性操作用的。
+- **客户端三个槽位条目，按各自探针分别注册**：cost 行的每轮花费徽章挂在 `conversation.chat.turnTail`（`id: besket-turn-cost`，`order: 100`；它前面是轮次组件的已删轮次隐藏标记，`order: 90`）；notify 行的设置节进入 `settings.section`（`id: besket-notify`，`order: 510`）；cost 行的设置节同样进入 `settings.section`（`id: besket-cost`，`order: 520`）。热重启那一节是 `order: 500`。全部**先探测、后注册**（槽位一旦注册无法在运行中卸载），探不到对应行就不注册它那部分入口。
+- **设置只存 `localStorage`**（键 `dsh-plugin-besket:observe`，**两行共用一份设置对象**：铃声开关 / 音效 / 音量 / 范围 / 系统通知开关（`systemNotify`，缺字段按 `false` 处理）与花费开关 / 自定义价目表在同一个对象里，界面上分成两节）：插件仍然不落数据文件；关掉一行只是不订阅、不注册，不清那份设置。
 - **数据来源**：notify 订阅 `uiSession.sessionStatus`，用 `running` 的 true → false 边沿判定（首次快照与重复快照都不响，子代理会话不响）；cost 读 Chat 发布在 `conversation.chat.turnTail` 的 `turn-tail.tokenUsage`（`uncachedInputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens` 与 `routes`）。两者都是宿主公开面，但字段名要在活页面核对。
 - **金额是估算**：价目表内置 DeepSeek 公开价（高峰 / 空闲两档），峰谷按北京时间工作日 09:00–12:00、14:00–18:00 判定；节假日按工作日算（会高估）；未知模型显示「—」。它是**估算**，不是账单——README 与界面文案都必须这么写。
 - **音频需要一次用户手势**：没有用户手势时音频上下文起不来，铃声静默降级。
-- **系统通知（同一行里的子开关）**：纯客户端 `Notification` API（不调 PowerShell / osascript，网页版与桌面版同一份代码，桌面版里的通知身份由承载页面的宿主决定）。默认 `false`；设置项 `systemNotify`，`normalizeObservePrefs` 只认 `source.systemNotify === true`。**权限只能从用户手势发起**：设置页开关的 `onChange` 与「测试通知」按钮调 `requestNotificationPermission()`；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。通知形状：title「任务完成」、body 是会话标题（拿不到标题时「一轮回复已经结束」）、`silent: true`（声音归铃声）、`tag` 为 `dsh-agent-control:<sessionId>`（同一会话替换而不是堆叠）；点击通知聚焦窗口并调用 `uiWorkspace.openSession(sessionId)`。排障抓手 `window.__dshAgentControl.observe.systemNotify = { supported, permission, request, show }`，计数在 `observe.stats().notifications`。`client.js` 内嵌 `MESSAGES` 的 `notify.system.*`（zh / en）与 `locale/notify/{zh,en}.json` 的 `meta.description` 同步描述它。
+- **系统通知（同一行里的子开关）**：纯客户端 `Notification` API（不调 PowerShell / osascript，网页版与桌面版同一份代码，桌面版里的通知身份由承载页面的宿主决定）。默认 `false`；设置项 `systemNotify`，`normalizeObservePrefs` 只认 `source.systemNotify === true`。**权限只能从用户手势发起**：设置页开关的 `onChange` 与「测试通知」按钮调 `requestNotificationPermission()`；完成边沿只读 `Notification.permission`，`granted` 才弹，绝不主动请求。通知形状：title「任务完成」、body 是会话标题（拿不到标题时「一轮回复已经结束」）、`silent: true`（声音归铃声）、`tag` 为 `dsh-plugin-besket:<sessionId>`（同一会话替换而不是堆叠）；点击通知聚焦窗口并调用 `uiWorkspace.openSession(sessionId)`。排障抓手 `window.__dshBesket.observe.systemNotify = { supported, permission, request, show }`，计数在 `observe.stats().notifications`。`client.js` 内嵌 `MESSAGES` 的 `notify.system.*`（zh / en）与 `locale/notify/{zh,en}.json` 的 `meta.description` 同步描述它。
 
 ## 7. 本地联调与 profile 装/摘（AGENTS.md 第 6、8 节）
 
@@ -205,7 +212,7 @@ node test/log-inspect.mjs <会话 id | 日志文件路径> [--json]
 
 ```sh
 # git 引用（正式）
-dsh plugin --profile <profile 名> add github:ventisyn/dsh-agent-control#<已发布的完整版本号>
+dsh plugin --profile <profile 名> add github:ventisyn/dsh-plugin-besket#<已发布的完整版本号>
 
 # 本地链接（开发期更快，改完重启/热加载即生效）
 dsh plugin --profile <profile 名> add link:<本地 clone 路径>
@@ -226,12 +233,12 @@ dsh plugin --profile <profile 名> remove <占用了同名槽位的插件>
 
 ## 8. 自动审批门控（approve 行）
 
-- 行：`agent-control-approve`（模块 `dsh-agent-control/approve` → `src/approve-plugin.mjs`）。
+- 行：`besket-approve`（模块 `dsh-plugin-besket/approve` → `src/approve-plugin.mjs`）。
 - 钩子：`ctx.on('approval/request', handler, { prepend: true })`。**只有 `permissionPresets.current(session) === 'auto-approve'`** 才接管；否则 `next()`。
 - 纯逻辑：`src/approve-gate.mjs`（`normalizeApproveConfig` / `parseEscalationReason` / `evaluateApproval` / `parseJudgeReply` …）。
 - 管道顺序：`denyKeywords` → `allowRules` → `denyRules` → judge（`SAFE` / `RISKY:<cat>`）→ 硬类别（deletion/credential/remote/system/bulk，永远人工）→ neutral 计数学习。
 - fail-safe：judge 超时/失败/不可解析/异常 → `next()`。
-- 数据目录：`$DSH_HOME/agent-control/approval/` → `config.json` / `learning.json` / `audit.log`。`config.json` 热读（每次请求读盘）。
-- 路由（`auth` 用宿主默认 required）：`GET /api/agent-control/approve/status`（同时是 approve 行的探针）、`POST /api/agent-control/approve/config`（只认 `{ enabled: boolean }`，走 `assertTrustedJsonRequest`）。
+- 数据目录：`$DSH_HOME/besket/approval/` → `config.json` / `learning.json` / `audit.log`。`config.json` 热读（每次请求读盘）。
+- 路由（`auth` 用宿主默认 required）：`GET /api/besket/approve/status`（同时是 approve 行的探针）、`POST /api/besket/approve/config`（只认 `{ enabled: boolean }`，走 `assertTrustedJsonRequest`）。
 - 预设自举：`ensureApprovePreset(ctx)` 经 `profileContext.patchPath` 往 profile `cordis.patch.yml` 追加 `permission` 行的 presets（仅当 patch 里没有 `permission` 行）；`presets` 是整行 config 替换，所以默认两个预设也要重述。已有一块 `permission` 行 → `manual-required`。
-- 客户端：设置节 `settings.section` / id `agent-control-approve` / order 530；探针 `approve/status`。
+- 客户端：设置节 `settings.section` / id `besket-approve` / order 530；探针 `approve/status`。

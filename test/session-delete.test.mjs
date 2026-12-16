@@ -26,7 +26,7 @@ import {
 
 /** 造一个临时 `$DSH_HOME/sessions` 树。 */
 function tempSessionsRoot(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-agent-control-test-'))
+  const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-plugin-besket-test-'))
   const sessions = path.join(root, 'sessions')
   mkdirSync(sessions, { recursive: true })
   t.after(() => rmSync(root, { recursive: true, force: true }))

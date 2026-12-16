@@ -334,7 +334,7 @@ test('成功路径（statusUrl 可用）：bootId 变了即就绪，ok:true 且�
     argv: [fixture, pidFile, String(port), 'b-new', hitsFile],
     oldPid: await deadPid(env),
     oldBootId: 'b-old',
-    statusUrl: `http://127.0.0.1:${port}/api/agent-control/restart/status`,
+    statusUrl: `http://127.0.0.1:${port}/api/besket/restart/status`,
   })
   env.viaPidFile(pidFile)
 
@@ -547,7 +547,7 @@ test('就绪探针超时（新进程起了但 bootId 还是旧的）：ok:false�
     argv: [fixture, pidFile, String(port), 'b-old', hitsFile], // 一直回答旧 bootId
     oldPid: await deadPid(env),
     oldBootId: 'b-old',
-    statusUrl: `http://127.0.0.1:${port}/api/agent-control/restart/status`,
+    statusUrl: `http://127.0.0.1:${port}/api/besket/restart/status`,
     timeouts: { readyMs: 1200, readyPollMs: 100 },
   })
   env.viaPidFile(pidFile)
@@ -579,7 +579,7 @@ test('旧进程没释放端口（statusUrl 仍可连接）：ok:false、stage:�
   const spec = makeSpec(dir, {
     restartId: 'r-portbusy',
     oldPid: await deadPid(env),
-    statusUrl: `http://127.0.0.1:${port}/api/agent-control/restart/status`,
+    statusUrl: `http://127.0.0.1:${port}/api/besket/restart/status`,
     timeouts: { portFreeMs: 300, portRetryMs: 50 },
   })
   const run = await runHelperProcess(writeSpec(dir, spec))

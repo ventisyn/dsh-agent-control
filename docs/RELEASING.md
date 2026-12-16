@@ -92,7 +92,7 @@ git push origin --tags
 gh release create release/<目标完整版本号> --title "<目标完整版本号>" --notes-file <说明.md>
 
 # ② 把 GitHub 默认分支移到新版本：仓库首页与 git clone 默认取的就是它；默认分支也无法被 --delete。
-gh api -X PATCH repos/ventisyn/dsh-agent-control -f default_branch=<目标完整版本号>
+gh api -X PATCH repos/ventisyn/dsh-plugin-besket -f default_branch=<目标完整版本号>
 
 # 下一轮再从头评估新的目标版本，开 <新目标版本>/dev
 ```
@@ -114,14 +114,14 @@ gh api -X PATCH repos/ventisyn/dsh-agent-control -f default_branch=<目标完整
 
 ```sh
 # 1) 切 profile 依赖（写工作区之外的 profile，需要 danger-full-access）
-dsh plugin --profile <当前 profile 名> add github:ventisyn/dsh-agent-control#release/<目标完整版本号>
+dsh plugin --profile <当前 profile 名> add github:ventisyn/dsh-plugin-besket#release/<目标完整版本号>
 
 # 2) 重启实例加载新版本：优先用模型工具 restart_harness（带续作）；
 #    不可用时让用户在设置页点「重启 DSH」，或按本机约定重启 dsh web。
 #    不要用桌面启动器冷启动——启动器托管的实例连续两次启动失败会触发它的配置隔离。
 ```
 
-核对：`GET /api/agent-control/restart/status` 的 `version` 应为新的完整版本号；`--dump-config` 无 error/warn。
+核对：`GET /api/besket/restart/status` 的 `version` 应为新的完整版本号；`--dump-config` 无 error/warn。
 
 ### 版本分支保留策略
 
@@ -154,7 +154,7 @@ dsh plugin --profile <当前 profile 名> add github:ventisyn/dsh-agent-control#
 
 ```sh
 # 方式一：从 dev 分支装（pnpm 按分支名解析 ref）
-dsh plugin --profile <profile 名> add github:ventisyn/dsh-agent-control#<目标完整版本号>/dev
+dsh plugin --profile <profile 名> add github:ventisyn/dsh-plugin-besket#<目标完整版本号>/dev
 
 # 方式二（推荐，迭代最快）：链接本地工作副本，改完重启/热加载即生效
 dsh plugin --profile <profile 名> add link:<本地 clone 路径>

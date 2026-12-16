@@ -238,7 +238,7 @@ function makeApproveHost({ home, judge, permissionPreset = APPROVE_PRESET, llm }
 }
 
 function tempHome(t) {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-agent-control-approve-'))
+  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-plugin-besket-approve-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   return home
 }
@@ -271,8 +271,8 @@ test('approval/request：auto-approve 预设 + judge SAFE → 自动放行（不
   const listener = host.listeners.get('approval/request').listener
   const outcome = await listener({ toolName: 'write', reason: 'escalate sandbox to workspace-write: write report', agent: { session: { id: 's1' } } }, async () => 'rejected')
   assert.equal(outcome, 'allowed-once')
-  assert.equal(existsSync(path.join(home, 'agent-control', 'approval', 'audit.log')), true, '要落审计流水')
-  assert.match(readFileSync(path.join(home, 'agent-control', 'approval', 'audit.log'), 'utf8'), /judge-safe/)
+  assert.equal(existsSync(path.join(home, 'besket', 'approval', 'audit.log')), true, '要落审计流水')
+  assert.match(readFileSync(path.join(home, 'besket', 'approval', 'audit.log'), 'utf8'), /judge-safe/)
 })
 
 test('approval/request：judge 抛错 → fail-safe 转人工（next 被调用）', async (t) => {
@@ -314,7 +314,7 @@ test('POST approve/config：可信 JSON 请求可切换 enabled；不可信被�
   const allowed = await call({ enabled: false }, { origin: 'http://127.0.0.1:3080' })
   assert.equal(allowed.status, 200)
   assert.equal(allowed.body.gate.enabled, false)
-  const config = JSON.parse(readFileSync(path.join(home, 'agent-control', 'approval', 'config.json'), 'utf8'))
+  const config = JSON.parse(readFileSync(path.join(home, 'besket', 'approval', 'config.json'), 'utf8'))
   assert.equal(config.enabled, false)
   const denied = await call({ enabled: true }, { origin: 'http://evil.example' })
   assert.equal(denied.status, 403)

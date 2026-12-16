@@ -3,7 +3,7 @@
  *
  * 宿主读说明的路径（读 `dsh-app-boot` 的 `readPluginMeta` 得出）：
  *   - 一行的 specifier 后面直接拼 `/locale/en.json`，说明取自该文件的 `meta.description`；
- *   - **子路径 specifier 永远不读 package.json**，所以 `dsh-agent-control/session` 这类行没有 locale 文件就是空白；
+ *   - **子路径 specifier 永远不读 package.json**，所以 `dsh-plugin-besket/session` 这类行没有 locale 文件就是空白；
  *   - 同目录下所有 `<语言>.json` 都会被读，`en.json` 是入口（它不存在这个目录就不扫）。
  *
  * 于是这里守三件事：六行都按宿主会用的键暴露了 locale、文件是合法 JSON 且 `meta.description` 非空、
@@ -25,12 +25,12 @@ const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
  * 所以规范化之后落在下面这些键上（`enKey` / `zhKey`）。
  */
 const ROWS = [
-  { specifier: 'dsh-agent-control', dir: 'locale', enKey: './locale/en.json', zhKey: './locale/zh.json' },
-  { specifier: 'dsh-agent-control/session', dir: 'locale/session', enKey: './session/locale/en.json', zhKey: './session/locale/zh.json' },
-  { specifier: 'dsh-agent-control/turn', dir: 'locale/turn', enKey: './turn/locale/en.json', zhKey: './turn/locale/zh.json' },
-  { specifier: 'dsh-agent-control/restart', dir: 'locale/restart', enKey: './restart/locale/en.json', zhKey: './restart/locale/zh.json' },
-  { specifier: 'dsh-agent-control/notify', dir: 'locale/notify', enKey: './notify/locale/en.json', zhKey: './notify/locale/zh.json' },
-  { specifier: 'dsh-agent-control/cost', dir: 'locale/cost', enKey: './cost/locale/en.json', zhKey: './cost/locale/zh.json' },
+  { specifier: 'dsh-plugin-besket', dir: 'locale', enKey: './locale/en.json', zhKey: './locale/zh.json' },
+  { specifier: 'dsh-plugin-besket/session', dir: 'locale/session', enKey: './session/locale/en.json', zhKey: './session/locale/zh.json' },
+  { specifier: 'dsh-plugin-besket/turn', dir: 'locale/turn', enKey: './turn/locale/en.json', zhKey: './turn/locale/zh.json' },
+  { specifier: 'dsh-plugin-besket/restart', dir: 'locale/restart', enKey: './restart/locale/en.json', zhKey: './restart/locale/zh.json' },
+  { specifier: 'dsh-plugin-besket/notify', dir: 'locale/notify', enKey: './notify/locale/en.json', zhKey: './notify/locale/zh.json' },
+  { specifier: 'dsh-plugin-besket/cost', dir: 'locale/cost', enKey: './cost/locale/en.json', zhKey: './cost/locale/zh.json' },
 ]
 
 /** 读一份 locale 文件并返回它的说明文字。 */

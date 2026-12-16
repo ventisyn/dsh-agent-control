@@ -39,7 +39,7 @@ function pushLegacyTombstone(session, turn) {
     type: 'system/message',
     seq: session.seq,
     time: 0,
-    data: { turn: turn.turn, step: 0, message: { id: 'legacy-tombstone', role: 'system', content: [], source: { kind: 'system-prompt', provider: 'dsh-agent-control', model: 'turn-tombstone' } } },
+    data: { turn: turn.turn, step: 0, message: { id: 'legacy-tombstone', role: 'system', content: [], source: { kind: 'system-prompt', provider: 'dsh-plugin-besket', model: 'turn-tombstone' } } },
     surfaceOp: { op: 'replace', startSeq: userSeq, endSeq: assistantSeq },
     sourceEventSeqs: [userSeq, assistantSeq],
   })
@@ -94,6 +94,12 @@ test('★ 删除事务与内核手动压缩同形：start / summary / checkpoint
 
   assert.equal(session.snapshotEvents().some((event) => event.type === 'system/message' && event.seq >= before), false, '★ 不再写 system/message 墓碑')
   assert.ok(isTurnDeletionSummary(summary))
+})
+
+test('改名兼容：旧 provider 的删除摘要仍然认作本插件的删除记录', () => {
+  assert.ok(isTurnDeletionSummary({ type: 'compaction/summary', data: { provider: 'dsh-agent-control', model: DELETION_MODEL } }))
+  assert.equal(isTurnDeletionSummary({ type: 'compaction/summary', data: { provider: 'someone-else', model: DELETION_MODEL } }), false)
+  assert.equal(isTurnDeletionSummary({ type: 'compaction/summary', data: { provider: 'dsh-agent-control', model: 'other' } }), false)
 })
 
 test('系统提示节点不会被遮蔽', async () => {

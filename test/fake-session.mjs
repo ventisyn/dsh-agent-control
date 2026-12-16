@@ -14,7 +14,7 @@ export function systemMessage() {
   return {
     role: 'system',
     content: [],
-    source: { kind: 'system-prompt', provider: 'dsh-agent-control', model: 'turn-tombstone' },
+    source: { kind: 'system-prompt', provider: 'dsh-plugin-besket', model: 'turn-tombstone' },
   }
 }
 
