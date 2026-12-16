@@ -394,22 +394,16 @@ function appExitOf(ctx, deps) {
 /**
  * `POST /restart` 的可信校验（纯函数，可离线单测）。
  *
- * 两道闸门，**宿主的口径优先、本插件自己的口径兜底**：
- *   1. `ctx.connection.requestRejection({ headers })` 返回 401 / 403 时**照抄**该状态；自建路由
- *      本来就不走 harness 的鉴权链路（AGENTS.md 3.5，细则 docs/CONTRACT.md 第 1 节），宿主愿意替我们判一次就用它的结论。
- *   2. 再按本插件自己的规则判一次：`origin` 存在时它的 host 必须等于 `host` 头；`origin` 缺失时
- *      必须带自定义头 `x-dsh-agent-control: 1`。
- *
- * 为什么第 2 步在服务可用时**也要**做：`requestRejection` 的口径随宿主版本变，而重启接口是
- * 「让进程消失」的能力，多一道同源/自定义头校验只会更保守，不会多放行一个请求。
+ * 0.3.0-rc.3 起宿主用 WebServer 路由的 `auth` 策略（默认 required）在 handler 之前完成
+ * 「来源 + 凭据」的准入，旧的 `ctx.connection.requestRejection` 已移除（AGENTS.md 3.5，
+ * 细则 docs/CONTRACT.md 第 1 节）。这里保留本插件自己的第二道：
+ * `origin` 存在时它的 host 必须等于 `host` 头；`origin` 缺失时必须带自定义头
+ * `x-dsh-agent-control: 1`。
  *
  * @param {Readonly<Record<string, string | string[] | undefined>> | undefined} headers - 请求头。
- * @param {401 | 403 | undefined} [rejection] - 宿主 `requestRejection` 的结论。
- * @returns {401 | 403 | undefined} 拒绝状态；`undefined` = 放行。
+ * @returns {403 | undefined} 拒绝状态；`undefined` = 放行。
  */
-export function checkRestartTrust(headers, rejection) {
-  if (rejection === 401 || rejection === 403) return rejection
-
+export function checkRestartTrust(headers) {
   const origin = headerValue(headers, 'origin')
   const host = headerValue(headers, 'host')
   if (origin !== '') {

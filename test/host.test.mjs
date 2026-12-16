@@ -61,6 +61,8 @@ function makeHost(services = {}, options = {}) {
   // 而假 ctx 的 `effect` 从不 dispose，所以这里显式清一次。
   resetFeatureClaimsForTest()
   const routes = new Map()
+  /** 路由注册时声明的 `auth` 策略（undefined = 没覆盖，沿用宿主默认 required）。 */
+  const routeAuth = new Map()
   const errors = []
   const warnings = []
   /** 插件往宿主事件总线上发的东西（例如删除后的 `api-session/removed`）。 */
@@ -79,12 +81,13 @@ function makeHost(services = {}, options = {}) {
     webServer: {
       register(route) {
         routes.set(route.path, route.handler)
+        routeAuth.set(route.path, route.auth)
         return () => routes.delete(route.path)
       },
     },
   }
   apply(ctx, options.config, options.host)
-  return { routes, errors, warnings, emitted }
+  return { routes, routeAuth, errors, warnings, emitted }
 }
 
 /**
@@ -583,24 +586,6 @@ test('★ POST /session/delete 被拒：缺可信凭据 403 REQUEST_DENIED、con
   assert.deepEqual(host.errors, [], '参数 / 可信校验失败不是内部故障')
 })
 
-test('POST /session/delete：宿主 requestRejection 的 401 / 403 照抄，仍是 REQUEST_DENIED，且不删', async (t) => {
-  const home = workspaceHome(t)
-  const seeded = seedDangerousFixture(home)
-  const body = JSON.stringify({ sessionId: '1afe9c3b-fd0c-4d6f-9ecf-a1f6261ad721' })
-
-  for (const rejection of [401, 403]) {
-    const host = makeHost({
-      sessions: { get: () => undefined, list: () => [] },
-      connection: { requestRejection: () => rejection },
-    })
-    // 头本身是同源的：拒绝只来自宿主的结论。
-    const response = await call(host, PATHS.sessionDelete, { body })
-    assert.equal(response.status, rejection)
-    assert.equal(response.body.error.code, ERROR_CODES.requestDenied)
-    assert.deepEqual(snapshotHomeSessions(home), seeded)
-  }
-})
-
 test('POST /session/delete：同源浏览器请求、或带自定义头的请求，照常 200', async (t) => {
   const home = workspaceHome(t)
   const seeded = seedDangerousFixture(home)
@@ -644,17 +629,6 @@ test('★ POST /turn/delete 被拒：缺可信凭据 403 REQUEST_DENIED、conten
     assert.equal(live.snapshotEvents().length, before, `★ ${label}：被拒的请求不能写删除事务`)
   }
   assert.deepEqual(host.errors, [])
-})
-
-test('POST /turn/delete：宿主 requestRejection 的 401 / 403 照抄，仍是 REQUEST_DENIED，且不写事件', async () => {
-  for (const rejection of [401, 403]) {
-    const { host, live, turns } = makeTurnDeleteHost({ connection: { requestRejection: () => rejection } })
-    const before = live.snapshotEvents().length
-    const response = await call(host, PATHS.turnDelete, { body: JSON.stringify({ sessionId: 't', assistantMessageId: turns[1].assistantId }) })
-    assert.equal(response.status, rejection)
-    assert.equal(response.body.error.code, ERROR_CODES.requestDenied)
-    assert.equal(live.snapshotEvents().length, before)
-  }
 })
 
 test('POST /turn/delete：同源浏览器请求、或带自定义头的请求，照常 200', async () => {
@@ -1098,17 +1072,15 @@ test('重启错误码到 HTTP 状态的映射：403 / 403 / 409 / 409 / 429 / 50
   assert.equal(statusForCode(ERROR_CODES.agentBusy), 423)
 })
 
-test('可信校验：同源放行、无 Origin 无自定义头拒绝、宿主拒绝照抄、Origin 与 Host 必须一致', () => {
+test('可信校验：同源放行、无 Origin 无自定义头拒绝、Origin 与 Host 必须一致', () => {
   const sameOrigin = { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080' }
-  assert.equal(checkRestartTrust(sameOrigin, undefined), undefined, '同源 POST 放行')
-  assert.equal(checkRestartTrust(sameOrigin, 401), 401, '宿主鉴权结论优先，照抄')
-  assert.equal(checkRestartTrust(sameOrigin, 403), 403)
-  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080' }, undefined), 403, '没有 Origin 就必须带自定义头')
-  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', 'x-dsh-agent-control': '1' }, undefined), undefined)
-  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', origin: 'http://evil.example' }, undefined), 403, 'Origin 的 host 必须等于 Host')
-  assert.equal(checkRestartTrust({ origin: 'http://127.0.0.1:3080' }, undefined), 403, '没有 Host 头就无法比对')
-  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', origin: 'null' }, undefined), 403, '解析不出来的 Origin 不可信')
-  assert.equal(checkRestartTrust(undefined, undefined), 403, '连头都没有：拒绝')
+  assert.equal(checkRestartTrust(sameOrigin), undefined, '同源 POST 放行')
+  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080' }), 403, '没有 Origin 就必须带自定义头')
+  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', 'x-dsh-agent-control': '1' }), undefined)
+  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', origin: 'http://evil.example' }), 403, 'Origin 的 host 必须等于 Host')
+  assert.equal(checkRestartTrust({ origin: 'http://127.0.0.1:3080' }), 403, '没有 Host 头就无法比对')
+  assert.equal(checkRestartTrust({ host: '127.0.0.1:3080', origin: 'null' }), 403, '解析不出来的 Origin 不可信')
+  assert.equal(checkRestartTrust(undefined), 403, '连头都没有：拒绝')
 
   assert.equal(isJsonRequest({ 'content-type': 'application/json' }), true)
   assert.equal(isJsonRequest({ 'content-type': 'Application/JSON; charset=utf-8' }), true)
@@ -1136,21 +1108,6 @@ test('POST /restart：请求头不可信 ⇒ 403 RESTART_DENIED；content-type �
   assert.equal(wrongType.body.error.code, ERROR_CODES.invalidRequest)
 
   assert.equal(pendingFile(), false, '★ 被拒绝的请求绝不能留下待办')
-})
-
-test('POST /restart：宿主 requestRejection 给 401/403 时照抄该状态', async (t) => {
-  tempHome(t)
-  resetRestartRuntimeForTest()
-  const unauthorized = makeRestartHost({ connection: { requestRejection: () => 401 } })
-  const forbidden = makeRestartHost({ connection: { requestRejection: () => 403 } })
-
-  const first = await call(unauthorized, PATHS.restart, { body: JSON.stringify({ reason: '装插件' }) })
-  const second = await call(forbidden, PATHS.restart, { body: JSON.stringify({ reason: '装插件' }) })
-
-  assert.equal(first.status, 401)
-  assert.equal(second.status, 403)
-  assert.equal(first.body.error.code, ERROR_CODES.restartDenied)
-  assert.equal(second.body.error.code, ERROR_CODES.restartDenied)
 })
 
 test('界面发起：有会话在跑 ⇒ 409 RESTART_BLOCKED（文案点名会话），force=true 才放行', async (t) => {
@@ -1722,12 +1679,6 @@ test('POST /shutdown：请求头不可信 ⇒ 403 SHUTDOWN_DENIED；content-type
   assert.equal(wrongType.status, 400)
   assert.equal(wrongType.body.error.code, ERROR_CODES.invalidRequest)
 
-  // 宿主愿意替我们判一次就用它的结论（与 /restart 同一条口径）。
-  const unauthorized = makeRestartHost({ connection: { requestRejection: () => 401 } })
-  const copied = await call(unauthorized, PATHS.shutdown, { body: '{}' })
-  assert.equal(copied.status, 401)
-  assert.equal(copied.body.error.code, ERROR_CODES.shutdownDenied)
-
   assert.equal(host.deferred.length, 0, '★ 被拒绝的请求绝不能安排退出')
   assert.deepEqual(host.exits, [], '★ 更不能真的退出进程')
 })
@@ -2090,4 +2041,19 @@ test('生产配置下的延迟退出：不注入 deferExit 时走真实的 300 m
   assert.deepEqual(exits, [], '★ 响应发出之前不许退出（先退出会把这条 202 掐断）')
   assert.equal(await waitFor(() => exits.length > 0), true, '延迟那一拍必须真的触发退出')
   assert.deepEqual(exits, [0], '退出码是 0，且只退出一次')
+})
+
+test('0.3.0-rc.3 路由 auth：只有 restart 状态探针是 anonymous（辅助进程轮询用），其余留给宿主默认 required', () => {
+  const host = makeRestartHost()
+  assert.equal(host.routeAuth.get(PATHS.restartStatus), 'anonymous',
+    '辅助进程没有浏览器凭据；状态探针必须匿名，否则重启后永远等不到就绪')
+  for (const routePath of [
+    FEATURES.session.probe, PATHS.sessions, PATHS.sessionDelete,
+    FEATURES.turn.probe, PATHS.turns, PATHS.turnDelete,
+    PATHS.restart, PATHS.shutdown,
+    FEATURES.notify.probe, FEATURES.cost.probe,
+  ]) {
+    assert.equal(host.routeAuth.has(routePath), true, `${routePath} 应当已注册`)
+    assert.equal(host.routeAuth.get(routePath), undefined, `${routePath} 不覆盖 auth：沿用宿主默认 required`)
+  }
 })

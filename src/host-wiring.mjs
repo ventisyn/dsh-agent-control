@@ -299,7 +299,10 @@ export function applyRestartFeature(ctx, host) {
   const config = pickApprovalConfig(host?.config, coreConfig)
   // 重启现场的「快照 + 副作用」在这里读一次；两条路由与工具共用同一份（单飞锁、限频账本因此只有一份）。
   const restart = createRestartState(ctx, { ...host, config })
-  registerRoute(ctx, 'GET', PATHS.restartStatus, (innerCtx) => handleRestartStatus(innerCtx, restart))
+  // ⚠️ 状态探针必须 `auth: 'anonymous'`：辅助进程（restart-helper）轮询它当就绪探针时用普通
+  // fetch，没有浏览器凭据（0.3.0-rc.3 起 WebServer 路由默认 required 会把这种请求 401 掉）。
+  // 它只读、不改状态；改状态的 /restart、/shutdown 仍然走默认 required + 自己的可信校验。
+  registerRoute(ctx, 'GET', PATHS.restartStatus, (innerCtx) => handleRestartStatus(innerCtx, restart), undefined, { auth: 'anonymous' })
   registerRoute(ctx, 'POST', PATHS.restart, (innerCtx, payload, _url, req) => handleRestartRequest(
     innerCtx,
     restart,
@@ -372,19 +375,26 @@ export function applyCostFeature(ctx, host) {
  * `register` 对重复 `(kind, path)` 会抛错，所以 disposer 必须真的返回出去（写成返回 `undefined`
  * 的箭头函数时注销就完全靠 fiber 卸载，重复 apply 会撞上，见 AGENTS.md 3.5（细则 docs/CONTRACT.md 第 1 节））。
  *
+ * 0.3.0-rc.3 起 WebServer 路由有 `auth` 策略，默认 `required`（要求已认证的 Peer）；
+ * 不传就沿用默认——浏览器页面里的 fetch 带着宿主凭据，照常通过。只有辅助进程那种
+ * 没有凭据的调用者要显式 `auth: 'anonymous'`（见 /restart/status 的调用点）。
+ *
  * @param {any} ctx - cordis 上下文。
  * @param {'GET' | 'POST'} method - 该路由接受的方法。
  * @param {string} routePath - 路由路径。
  * @param {Function} handler - 业务处理。
  * @param {string} [fallbackMessage] - 异常本身没有 message 时的兜底说明。
+ * @param {{ auth?: 'anonymous' | 'required' | 'deny' }} [options] - 路由级 auth 策略（不传 = 宿主默认 required）。
  * @returns {void}
  */
-function registerRoute(ctx, method, routePath, handler, fallbackMessage) {
-  ctx.effect(() => ctx.webServer.register({
+function registerRoute(ctx, method, routePath, handler, fallbackMessage, options = {}) {
+  const route = {
     kind: 'exact',
     path: routePath,
     handler: wrap(ctx, method, handler, fallbackMessage),
-  }), `${PLUGIN_NAME}: ${method} ${routePath}`)
+  }
+  if (options.auth !== undefined) route.auth = options.auth
+  ctx.effect(() => ctx.webServer.register(route), `${PLUGIN_NAME}: ${method} ${routePath}`)
 }
 
 /**
@@ -403,21 +413,23 @@ async function handleFeatureStatus() {
 /**
  * 所有会改变状态的 POST 路由共用的两道闸门：先可信、后 JSON content-type。
  *
- * 自建路由不走 harness 的鉴权链路（AGENTS.md 3.5，细则 docs/CONTRACT.md 第 1 节），而 `<form enctype="text/plain">` 能让别的网页
- * 跨站发出一个「简单请求」——体里拼出 JSON、content-type 却是 text/plain。所以两道都要：
- *   1. 可信：宿主 `connection.requestRejection` 的结论优先（401 / 403 照抄），再用本插件自己的
- *      同源 Origin / 自定义头 `x-dsh-agent-control: 1` 规则兜底（宿主服务不可用时只剩这一道）；
+ * 0.3.0-rc.3 起，宿主把「来源 + 凭据」的准入搬到了 WebServer 路由的 `auth` 策略上：默认
+ * `required`，拿到 Peer 之前 `webserver/authorize` 就把请求挡掉了（旧的
+ * `connection.requestRejection` 已移除）。所以到得了这里的请求已经过宿主准入；本插件自己的
+ * 同源 Origin / 自定义头规则仍留作第二道，挡掉带凭据的跨站或没有来源信息的请求。
+ * 另外，`<form enctype="text/plain">` 能让别的网页跨站发出一个「简单请求」——体里拼出 JSON、
+ * content-type 却是 text/plain。所以还要：
+ *   1. 可信：同源 Origin 的 host 必须等于 Host 头；没有 Origin 时必须带 `x-dsh-agent-control: 1`；
  *   2. `content-type` 必须是 JSON（跨站表单发不出这个头，除非先过 CORS 预检）。
  *
  * @param {any} ctx - cordis 上下文。
  * @param {any} req - node IncomingMessage（要读 headers）。
  * @param {string} deniedCode - 不可信时用的错误码（重启 / 关闭 / 删除各用各的，处置文案不同）。
  * @returns {void}
- * @throws {ControlError} 不可信（带宿主给的 401 / 403 状态）或不是 JSON 请求（400）时抛出。
+ * @throws {ControlError} 不可信（403）或不是 JSON 请求（400）时抛出。
  */
 function assertTrustedJsonRequest(ctx, req, deniedCode) {
-  const rejection = safeCall(() => ctx.get?.('connection')?.requestRejection?.({ headers: req?.headers }))
-  const denied = checkRestartTrust(req?.headers, rejection)
+  const denied = checkRestartTrust(req?.headers)
   if (denied !== undefined) {
     throw new ControlError(
       deniedCode,
@@ -450,8 +462,8 @@ async function handleRestartStatus(ctx, restart) {
  * `POST /api/agent-control/restart`：用户从设置页发起重启。
  *
  * 三重输入校验，缺一不可：
- *   1. 可信：先问宿主的 `connection.requestRejection`，再用本插件自己的同源/自定义头规则兜底
- *      （自建路由不走 harness 鉴权链路，AGENTS.md 3.5，细则 docs/CONTRACT.md 第 1 节）；
+ *   1. 可信：宿主的 WebServer `auth` 策略（默认 required）先做来源 + 凭据准入，本插件再用自己的
+ *      同源/自定义头规则补一道（AGENTS.md 3.5，细则 docs/CONTRACT.md 第 1 节）；
  *   2. `content-type` 必须是 JSON（跨站表单能发简单请求，但发不出这个头）；
  *   3. `reason` 走 `assertRestartReason`（界面可以不写，缺省用一句默认中文），`force` 只认 `true`。
  *
@@ -480,8 +492,8 @@ async function handleRestartRequest(ctx, restart, payload, req) {
 /**
  * `POST /api/agent-control/shutdown`：用户从界面关闭这个实例。
  *
- * 闸门与 `/restart` 完全一致：先问宿主的 `connection.requestRejection`，再用本插件自己的
- * 同源/自定义头规则兜底，然后要求 `content-type: application/json`。请求体不要求任何字段
+ * 闸门与 `/restart` 完全一致：宿主 WebServer 的 `auth` 策略先做来源 + 凭据准入，本插件再用
+ * 自己的同源/自定义头规则补一道，然后要求 `content-type: application/json`。请求体不要求任何字段
  * （空体与 `{}` 都算数）——「关掉这个实例」不需要参数，界面点一下就是全部意图。
  *
  * ⚠️ **顺序是硬要求：先把 202 发出去，再请求退出。** `ctx.appExit(0)` 会 dispose 整棵树，

@@ -800,31 +800,33 @@
    * 订阅挂在 `ctx.effect` 上，组件被关掉或页面卸载时自动注销。
    */
   function attachCompletionAlerts(ctx) {
-    const start = (service) => {
-      const source = service?.sessionStatus
-      if (source === null || typeof source !== 'object') return
-      if (typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') return
-      let previous = source.getSnapshot()
-      const onStatus = () => {
-        const next = source.getSnapshot()
-        try {
-          notifyCompletedSessions(previous, next)
-        } catch {
-          // 提醒失败只影响提醒本身，绝不冒泡到会话状态订阅方。
-        }
-        previous = next
-      }
-      const unsubscribe = source.subscribe(onStatus)
-      if (typeof unsubscribe === 'function' && typeof ctx.effect === 'function') {
-        ctx.effect(() => () => { unsubscribe() }, `${PLUGIN_ID}: 完成提醒`)
-      }
+    // 0.3.0-rc.3 起 Cordis 对跨服务属性读取做 inject 校验：读 `uiSession.sessionStatus`
+    // 必须在插件的 inject 里同时声明 `uiSession` 与 `uiSession.sessionStatus`
+    //（见 dsh-client-ui-session-status 的 README）。两者已经写进 factory 返回的 inject 列表，
+    // 所以这里直接取；拿不到时安静地不订阅（不抛错、不影响别的功能——抛错会让整个插件
+    // 的 fiber 失败，连已经注册好的槽位一起被拆掉）。
+    let source
+    try {
+      source = ctx?.uiSession?.sessionStatus
+    } catch {
+      source = undefined
     }
-    const existing = typeof ctx.get === 'function' ? ctx.get('uiSession') : undefined
-    if (existing !== undefined) {
-      start(existing)
-      return
+    if (source === null || typeof source !== 'object') return
+    if (typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') return
+    let previous = source.getSnapshot()
+    const onStatus = () => {
+      const next = source.getSnapshot()
+      try {
+        notifyCompletedSessions(previous, next)
+      } catch {
+        // 提醒失败只影响提醒本身，绝不冒泡到会话状态订阅方。
+      }
+      previous = next
     }
-    if (typeof ctx.inject === 'function') ctx.inject(['uiSession'], (sub) => start(sub?.uiSession))
+    const unsubscribe = source.subscribe(onStatus)
+    if (typeof unsubscribe === 'function' && typeof ctx.effect === 'function') {
+      ctx.effect(() => () => { unsubscribe() }, `${PLUGIN_ID}: 完成提醒`)
+    }
   }
 
   /** 读 Chat 发布到这一轮身上的 `turn-tail` 数据（拿不到就是 undefined，绝不抛）。 */
@@ -2832,33 +2834,6 @@ let clientCtx
       )
     }
 
-    /** 会话行「…」菜单里的删除项。 */
-    const SessionMenuDelete = (props) => {
-      const t = props.t ?? translate
-      const closeMenu = props.useMenuOpenState?.()?.[1]
-      const onClick = useCallback(() => {
-        closeMenu?.(false)
-        requestDelete({
-          kind: 'session',
-          sessionId: props.sessionId,
-          title: props.displayTitle || props.sessionId,
-        })
-      }, [closeMenu, props.sessionId, props.displayTitle])
-      const label = t('menu.deleteSession')
-      const icon = react.createElement(IconTrashOutlineRegular, { size: 14 })
-      // 正常路径：原生菜单行——与置顶 / 重命名 / 分叉 / 归档同一套度量与悬停态，
-      // 危险色与危险悬停底由 `danger` 给出，前面带一条分组细线（与普通操作分开）。
-      if (MenuItemButton !== undefined) {
-        return react.createElement(MenuItemButton, { icon, danger: true, separatorBefore: true, onSelect: onClick }, label)
-      }
-      return react.createElement(
-        'button',
-        { type: 'button', role: 'menuitem', onClick, style: MENU_ITEM_FALLBACK_STYLE },
-        icon,
-        label,
-      )
-    }
-
     /** 已结束的 assistant 回复旁的删除按钮（运行中禁用，host 端也会再拦一次）。 */
     const TurnDeleteAction = (props) => {
       const t = props.t ?? translate
@@ -3715,7 +3690,7 @@ let clientCtx
         ...rows)
     }
 
-    return { SessionMenuDelete, TurnDeleteAction, DeletedTurnMarker, TurnCost, RestartSection, NotifySection, CostSection, OverlayDialogs }
+    return { TurnDeleteAction, DeletedTurnMarker, TurnCost, RestartSection, NotifySection, CostSection, OverlayDialogs }
   }
 
   /**
@@ -4222,6 +4197,7 @@ let clientCtx
 
     await probeFeatures()
     registerSlots(ctx, components(React))
+    if (isFeatureAvailable('session')) registerSessionMenu(ctx)
     // 铃声运行时只在 notify 组件可用时才装：那一行被关掉 = 不订阅、不响铃，与「关掉就什么都不做」
     // 这条语义一致（见 docs/CONTRACT.md 第 6 节）。音频解锁不注册任何东西，只是等第一次手势。
     // 花费那一行没有运行时：徽章由槽位渲染，探不到就不注册（见 registerSlots）。
@@ -4232,10 +4208,44 @@ let clientCtx
   }
 
   /**
+   * 会话行「…」菜单里的「删除会话…」：走 `ctx.contextMenus` 的贡献，不是槽位行。
+   *
+   * 0.3.0-rc.3 起官方的「归档会话」是 `afterContent` 的页脚项（order 600），而旧的
+   * `sidebar.workspaces.session.menu.item` 槽位行全部渲染在页脚之前——slot 里 order 写多大
+   * 都排不到归档下面。所以用官方同一套 `ctx.contextMenus.register` 注册：`afterContent: true`
+   * 进页脚，order 700 排在归档之后。菜单打开时 resolve 现取当前语言（label 是本地化后的文本）。
+   *
+   * @param {any} ctx - cordis 上下文。
+   * @returns {void}
+   */
+  function registerSessionMenu(ctx) {
+    const menus = typeof ctx.get === 'function' ? ctx.get('contextMenus') : undefined
+    if (menus === undefined || menus === null || typeof menus.register !== 'function') return
+    ctx.effect(() => menus.register({
+      id: 'agent-control.session-delete',
+      target: 'session',
+      order: 700,
+      resolve: (target) => [{
+        id: 'agent-control-delete-session',
+        label: translate('menu.deleteSession'),
+        icon: { key: 'agent-control.delete' },
+        danger: true,
+        separatorBefore: true,
+        afterContent: true,
+        run: () => requestDelete({
+          kind: 'session',
+          sessionId: target?.sessionId,
+          title: target?.displayTitle || target?.sessionId,
+        }),
+      }],
+    }), 'agent-control: 会话菜单删除项')
+  }
+
+  /**
    * 按这次探测到的组件开关注册槽位。
    *
    * 关掉哪个组件就不注册哪些槽位——界面上不会留下它的入口：
-   *   - 会话 → 会话行「…」菜单里的删除项；
+   *   - 会话 → 会话行「…」菜单里的删除项（走 ctx.contextMenus，见 registerSessionMenu）；
    *   - 轮次 → 回复旁的垃圾桶按钮 + 已删轮次的隐藏标记；
    *   - 重启 → 设置页那一节（横幅与重启/关闭确认框在弹窗宿主内部再按同一个判据过滤）。
    * 弹窗宿主（`shell.overlay`）只有一个、三个用途共用它，所以只要有**任意**一个组件可用就注册它，
@@ -4247,12 +4257,14 @@ let clientCtx
    */
   function registerSlots(ctx, ui) {
     if (isFeatureAvailable('session')) {
-      ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
-        name: 'sidebar.workspaces.session.menu.item',
-        id: ENTRY.sessionMenu,
-        // 原生项是 100 置顶 / 200 重命名 / 300 分叉 / 400 归档；破坏性操作排在最后。
-        order: 500,
-      }, ui.SessionMenuDelete))
+      // 「删除会话…」不再是 `sidebar.workspaces.session.menu.item` 的槽位行：0.3.0-rc.3 起官方的
+      // 「归档会话」在菜单页脚（afterContent），槽位行都渲染在页脚之前，order 再大也排不到它下面。
+      // 改由 ctx.contextMenus 贡献（见 registerSessionMenu）；这里只登记它用的垃圾桶图标——
+      // contextMenu.icon 是 keyed 槽位，key 对应贡献里的 icon.key。
+      ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
+        name: 'contextMenu.icon',
+        key: 'agent-control.delete',
+      }, IconTrashOutlineRegular))
     }
 
     if (isFeatureAvailable('turn')) {
@@ -4370,7 +4382,7 @@ let clientCtx
         ? primitives.IconRefreshOutlineRegular
         : FallbackRefreshIcon
       ensureStyles()
-      return { apply, inject: ['slots'] }
+      return { apply, inject: ['slots', 'uiSession', 'uiSession.sessionStatus'] }
     },
   })
 

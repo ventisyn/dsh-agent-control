@@ -227,6 +227,8 @@ const registrations = []
 const serviceInjections = []
 /** ctx.slots.inject（槽位延迟注入）声明的名字。 */
 const slotInjections = []
+/** ctx.contextMenus.register 收到的菜单贡献。 */
+const menuContributions = []
 /** 当前正在渲染的组件函数——假 React 靠它区分不同组件各自的 state。 */
 let currentComponent = null
 /** 本次渲染内已用掉的 useState 槽位数（每次渲染归零）。 */
@@ -329,7 +331,7 @@ await import(pathToFileURL(path.join(process.cwd(), 'client.js')).href)
 test('bundle 用插件 id 注册，并导出 apply / inject', () => {
   assert.equal(loaded.id, 'dsh-agent-control')
   assert.equal(typeof loaded.apply, 'function')
-  assert.deepEqual(loaded.inject, ['slots'])
+  assert.deepEqual(loaded.inject, ['slots', 'uiSession', 'uiSession.sessionStatus'])
 })
 
 test('factory 只 require 声明过的模块，且用到的导出名都取到了', () => {
@@ -349,6 +351,7 @@ test('apply 注册八条槽位条目（五个组件），且每个 list 槽位�
   await loaded.apply(makeContext())
 
   assert.deepEqual(slotInjections.sort(), [
+    'contextMenu.icon',
     'conversation.chat.assistant-actions',
     // 轮次尾部两个条目：已删轮次的隐藏标记（turn）与每轮花费徽章（cost）。
     'conversation.chat.turnTail',
@@ -358,15 +361,18 @@ test('apply 注册八条槽位条目（五个组件），且每个 list 槽位�
     'settings.section',
     'settings.section',
     'shell.overlay',
-    'sidebar.workspaces.session.menu.item',
   ])
-  assert.deepEqual(serviceInjections.sort(), ['locale', 'sessions', 'uiSession'], '服务注入走 ctx.inject')
+  assert.deepEqual(serviceInjections.sort(), ['locale', 'sessions'], '服务注入走 ctx.inject')
 
   assert.equal(registrations.length, 8)
   for (const entry of registrations) {
     assert.equal(entry.options.name, entry.name, 'register 的 name 必须与 inject 的槽位一致')
-    assert.equal(typeof entry.options.id, 'string', `${entry.name} 是 list 槽位，必须有 id`)
-    assert.ok(entry.options.id.length > 0)
+    if (entry.name === 'contextMenu.icon') {
+      assert.equal(entry.options.key, 'agent-control.delete', 'keyed 槽位用 key')
+    } else {
+      assert.equal(typeof entry.options.id, 'string', `${entry.name} 是 list 槽位，必须有 id`)
+      assert.ok(entry.options.id.length > 0)
+    }
     assert.equal(typeof entry.component, 'function')
   }
   // 链式槽位才用 select；我们一个都不注册，避免注册形状错误。
@@ -385,9 +391,13 @@ test('两个轮次相关槽位都把 sessionId 注入给组件', async () => {
 
 test('槽位条目 id 唯一且带插件前缀', async () => {
   await loaded.apply(makeContext())
-  const ids = registrations.map((entry) => entry.options.id)
+  const ids = registrations
+    .filter((entry) => entry.name !== 'contextMenu.icon')
+    .map((entry) => entry.options.id)
   assert.equal(new Set(ids).size, ids.length, '条目 id 必须唯一')
   for (const id of ids) assert.match(id, /^agent-control-/, '条目 id 统一带插件前缀，便于排查冲突')
+  const icon = registrations.find((entry) => entry.name === 'contextMenu.icon')
+  assert.equal(icon.options.key, 'agent-control.delete', 'keyed 槽位的 key 也带插件前缀')
 })
 
 test('原生原语不可用时有兜底，且兜底仍要求显式勾选', () => {
@@ -487,6 +497,11 @@ test('每个组件都能被构造出来（不依赖模块初始化阶段的 hook
       assert.equal(tree, null, '没有目标时弹窗不该渲染')
       continue
     }
+    // contextMenu.icon 是原语图标组件（不依赖 hooks），只校验能画出来。
+    if (entry.name === 'contextMenu.icon') {
+      assert.notEqual(tree, null, '图标槽位应当渲染出内容')
+      continue
+    }
     // 花费徽章依赖 Chat 发布的精确用量；拿不到时按契约不渲染（这里给了用量，所以必须有东西）。
     if (entry.options.id === 'agent-control-turn-cost') {
       assert.notEqual(tree, null, '有 token 用量时应当渲染花费徽章')
@@ -517,24 +532,23 @@ test('弹窗监听删除请求事件，且在还没有目标时不渲染', async
   assert.equal(typeof lastCleanup, 'function', '监听必须在卸载时清理掉')
 })
 
-test('会话菜单项点击会派发删除请求，带上 sessionId 与标题', async () => {
+test('会话菜单删除项走 contextMenus 贡献：afterContent 页脚、排在归档（600）之后', async () => {
   await loaded.apply(makeContext())
+  const contribution = menuContributions.find((item) => item.target === 'session')
+  assert.ok(contribution, '必须往 session 目标贡献会话菜单项')
+  assert.ok(contribution.order > 600, '官方归档项的 order 是 600；要排在归档下面就得更大')
+
+  const actions = contribution.resolve({ sessionId: 'session-7', displayTitle: '要被删掉的会话' }, new AbortController().signal)
+  assert.equal(actions.length, 1)
+  const action = actions[0]
+  assert.equal(action.afterContent, true, 'afterContent 才会进菜单页脚、落在归档下面')
+  assert.equal(action.danger, true, '破坏性操作要用危险色')
+  assert.equal(action.separatorBefore, true, '与普通操作之间要有分组细线')
+  assert.deepEqual(action.icon, { key: 'agent-control.delete' })
+  assert.equal(action.label, '删除会话…', '标签用当前语言的文案（mock 的 translate 没命中时退回内置中文）')
 
   dispatched.length = 0
-  const entry = registrations.find((item) => item.name === 'sidebar.workspaces.session.menu.item')
-  const tree = entry.component({
-    sessionId: 'session-7',
-    displayTitle: '要被删掉的会话',
-    useMenuOpenState: () => [true, () => {}],
-  })
-
-  // 原生菜单行（MenuItemButton）：与其它会话操作同尺寸，激活回调是 onSelect。
-  assert.equal(tree.type.name, 'MenuItemButton', '必须用原生菜单行，才能与其它菜单项同尺寸')
-  assert.equal(tree.props.danger, true, '破坏性操作要用危险色')
-  assert.equal(tree.props.separatorBefore, true, '与普通操作之间要有分组细线')
-  assert.equal(typeof tree.props.onSelect, 'function')
-  tree.props.onSelect()
-
+  action.run()
   assert.deepEqual(dispatched.at(-1), {
     kind: 'session',
     sessionId: 'session-7',
@@ -542,10 +556,12 @@ test('会话菜单项点击会派发删除请求，带上 sessionId 与标题', 
   })
 })
 
-test('删除项排在原生归档项（order 400）之后', async () => {
+test('contextMenu.icon 槽位登记了删除项用的垃圾桶图标', async () => {
   await loaded.apply(makeContext())
-  const entry = registrations.find((item) => item.name === 'sidebar.workspaces.session.menu.item')
-  assert.ok(entry.options.order > 400, '原生项是 100 置顶 / 200 重命名 / 300 分叉 / 400 归档')
+  const icon = registrations.find((entry) => entry.name === 'contextMenu.icon')
+  assert.ok(icon, '必须注册 contextMenu.icon 槽位')
+  assert.equal(icon.options.key, 'agent-control.delete')
+  assert.equal(typeof icon.component, 'function')
 })
 
 test('运行中的 assistant 按钮禁用且不派发请求', async () => {
@@ -596,11 +612,18 @@ function makeContext(services = {}, options = {}) {
   registrations.length = 0
   serviceInjections.length = 0
   slotInjections.length = 0
+  menuContributions.length = 0
   stateSlots.clear()
   lastSessionsService = { refresh: () => { lastSessionsService.refreshed += 1 } }
   lastSessionsService.refreshed = 0
+  const contextMenus = {
+    register(input) {
+      menuContributions.push(input)
+      return () => {}
+    },
+  }
   const ctx = {
-    get: (name) => services[name],
+    get: (name) => (name === 'contextMenus' ? contextMenus : services[name]),
     inject(names, callback) {
       serviceInjections.push(...names)
       callback({
@@ -3143,13 +3166,13 @@ test('组件探针：只关掉重启时，设置页不注册、重启界面不�
       '/api/agent-control/turn/status',
     ], '五个组件各探一次（同源只读 GET）')
     assert.deepEqual(slotInjections.sort(), [
+      'contextMenu.icon',
       'conversation.chat.assistant-actions',
       'conversation.chat.turnTail',
       'conversation.chat.turnTail',
       'settings.section',
       'settings.section',
       'shell.overlay',
-      'sidebar.workspaces.session.menu.item',
     ], '★ 关掉重启后设置页只剩提醒与花费两节')
     assert.equal(registrations.filter((entry) => entry.name === 'settings.section').length, 2,
       '关掉重启就只剩提醒与花费两节')

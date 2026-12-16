@@ -105,6 +105,7 @@ DSH 没有「删除会话」的公开 API：公开面只有 `create` / `prepare`
 
 - 会话删除在确认时再查一次列表，目标不在就直说；host 端独立校验一次，不信任前端。
 - 删除失败且错误码是 `TARGET_NOT_FOUND` 时也要刷新列表，否则那一行会一直挂着。
+- 会话行「…」菜单的「删除会话…」**不是** `sidebar.workspaces.session.menu.item` 槽位行：0.3.0-rc.3 起官方「归档会话」是 `afterContent` 的菜单页脚项（order 600），旧槽位行全渲染在页脚之前、order 再大也排不到它下面。改由 `ctx.contextMenus.register` 贡献（`afterContent: true`，order 700），图标注册在 `contextMenu.icon` keyed 槽位（key `agent-control.delete`）。
 
 ### 3.5 HTTP 接口
 
@@ -117,13 +118,14 @@ GET  /api/agent-control/notify/status       # 任务完成提醒组件的探针�
 GET  /api/agent-control/cost/status         # 每轮花费组件的探针，只读；这一行只有这一条路由
 POST /api/agent-control/session/delete      # { sessionId }
 POST /api/agent-control/turn/delete         # { sessionId, assistantMessageId }
-GET  /api/agent-control/restart/status      # 重启状态 + 辅助进程就绪探针 + 重启组件探针，不做可信校验
+GET  /api/agent-control/restart/status      # 重启状态 + 辅助进程就绪探针 + 重启组件探针，auth: anonymous（辅助进程没有凭据）
 POST /api/agent-control/restart             # { reason?, force? } → 202
 POST /api/agent-control/shutdown            # {} → 202，只有界面入口，没有模型工具
 ```
 
 - 失败一律 `{ ok: false, error: { code, message } }`，状态码 400 / 403 / 404 / 409 / 423 / 429 / 501。
-- 自建路由不走 harness 的鉴权链路。四个 POST 路由都过 `assertTrustedJsonRequest`：先可信校验（宿主 `connection.requestRejection` 优先，自实现同源 Origin / 自定义头兜底），再要求 JSON content-type。请求体必须校验字段、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、首字符是字母或数字、拒绝 `..`）与 64 KiB 上限——不校验的话 `.` 或 `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉。
+- 宿主准入（0.3.0-rc.3 起）：WebServer 路由的 `auth` 默认为 `required`（要已认证的 Peer），`connection.requestRejection` 已移除。四个 POST 路由在宿主准入之后仍过 `assertTrustedJsonRequest`：本插件自己的同源 Origin / 自定义头 `x-dsh-agent-control: 1` 兜底，再要求 JSON content-type。请求体必须校验字段、类型、id 形状（只允许 `[A-Za-z0-9._:-]`、首字符是字母或数字、拒绝 `..`）与 64 KiB 上限——不校验的话 `.` 或 `session-.` 会拼出 slug 目录本身，被当成会话目录整个删掉。
+- ⚠️ `GET /restart/status` 必须显式 `auth: 'anonymous'`：辅助进程拿它当就绪探针，没有浏览器凭据，默认 `required` 会 401 掉它、重启就永远等不到「就绪」。其余路由不覆盖 `auth`（宿主默认 required）。
 - 错误码：`TARGET_NOT_FOUND` / `TURN_NOT_CLOSED` / `TURN_COMPACTED` / `AGENT_BUSY` / `DELETE_FAILED` / `REQUEST_DENIED` / `RESTART_*` / `SHUTDOWN_*`。`DELETE_FAILED` 必须单独存在：把未知异常都归成 `AGENT_BUSY`，每次兼容性故障都会显示成「任务正在运行，请结束后再删除」。
 - 路由注册要把 disposer 返回出去（`ctx.effect(() => ctx.webServer.register({...}))`）：`register` 对重复 `(kind, path)` 会抛错。`/restart` 的三重校验与 `/shutdown` 的响应顺序见 [docs/CONTRACT.md](docs/CONTRACT.md) 第 1 节。
 
@@ -138,6 +140,7 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 ### 3.7 加载期的命脉：别让一个 import 弄死整个插件
 
 本插件跑在别人的进程里，裸模块能不能解析取决于宿主 loader。顶层静态 import 解析失败，整个插件消失：host 模块加载失败 → 路由全 404 → 界面什么都不出现。所以 host 端不 import 任何 `@deepseek-ai/*`，只用 Node 内置模块与 `ctx` 上的服务；客户端每次 `require` 解构出来的东西都假定可能不存在，包在 try/catch 里并准备兜底。排障抓手：`window.__dshAgentControl.usingNativePrimitives()`、`.features()`、`.apply`。
+- **客户端 inject 要列全**（0.3.0-rc.3 起 Cordis 拒绝未声明的跨服务属性读取）：读 `ctx.uiSession.sessionStatus` 要同时声明 `uiSession` 与 `uiSession.sessionStatus`，否则抛 `cannot get property "uiSession.sessionStatus" without inject` → async apply 被拒 → 已注册的槽位随 fiber 一起被拆（现象：设置页三节时有时无）。客户端 inject 是 `['slots', 'uiSession', 'uiSession.sessionStatus']`。
 
 ### 3.8 数据与运行环境
 
@@ -267,14 +270,14 @@ POST /api/agent-control/shutdown            # {} → 202，只有界面入口，
 ## 6. 测试与验收
 
 ```sh
-npm test                                                          # node --check + 341 项离线测试
+npm test                                                          # node --check + 339 项离线测试
 npm run log:inspect -- <会话 id>                                   # 只读诊断器（3.6）
 node test/v4-load-check.mjs <DSH 的 node_modules/.pnpm> <会话 id>   # 真实加载校验器复核（不进 npm test）
 ```
 
 离线测试不碰真实 profile：会话删除的文件操作全在 `os.tmpdir()` 的临时目录，热重启与关闭实例的测试注入假 spawn/appExit。
 
-⚠️ 受限沙箱里 `node --test` 要为每个测试文件 spawn 子进程并走管道，会报 `Error: spawn EPERM`、八个文件全 ✖。那是沙箱边界，不是测试失败。改为逐个直跑：`restart` 54、`restart-helper` 22、`host` 87、`client` 90、`features` 18、`locale` 5、`turn-delete` 25、`session-delete` 40，合计 341 项（`node test/<文件>.test.mjs`）。改了 `test/` 就同步改这里与 README 的「开发」一节。
+⚠️ 受限沙箱里 `node --test` 要为每个测试文件 spawn 子进程并走管道，会报 `Error: spawn EPERM`、八个文件全 ✖。那是沙箱边界，不是测试失败。改为逐个直跑：`restart` 54、`restart-helper` 22、`host` 85、`client` 90、`features` 18、`locale` 5、`turn-delete` 25、`session-delete` 40，合计 339 项（`node test/<文件>.test.mjs`）。改了 `test/` 就同步改这里与 README 的「开发」一节。
 
 只通过语法检查不算完成。改完按顺序实测：
 

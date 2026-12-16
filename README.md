@@ -135,7 +135,7 @@ DeepSeek Harness（DSH）插件：把三件会改变实例现状的**破坏性�
   - 残留只有一处、并且说清楚：内存里那条 store 记录会留到进程退出（它不再对应任何磁盘数据，也不会再被界面打开）；接口响应里用 `wasLive: true` 如实标注。
 - **删除一轮不清理附件**：内核当前没有公开的附件清理接口。被删轮次里的图片/文件仍留在 `$DSH_HOME/attachments`。
 - **已压缩的轮次可能无法单独删除**：如果那一轮与其它内容共用了一个压缩后的可见节点，或它的可见节点不再连续，插件会拒绝并说明原因，而不是删掉一半。
-- **HTTP 接口没有 harness 鉴权**：插件自建的路由不走 harness 的鉴权链路。会改变状态的 POST 路由（删除会话、删除轮次、重启、关闭）自己做了可信校验（优先用宿主的 `requestRejection`，不可用时靠同源 Origin / 自定义头兜底）并要求 `content-type: application/json`，别的网页不能跨站触发；但能访问到这个端口的非浏览器调用者带上自定义头仍可能调用。默认只监听回环地址；如果你的 `webServer` 配置成 `0.0.0.0`，请自行评估。
+- **自建路由要过宿主准入 + 自己的可信校验**（0.3.0-rc.3 起）：宿主 WebServer 路由的 `auth` 默认 `required`，要已认证的 Peer 才到得了 handler（`auth: 'anonymous'` 的只有只读的 `GET /api/agent-control/restart/status`——重启辅助进程拿它当匿名就绪探针）。会改变状态的 POST 路由（删除会话、删除轮次、重启、关闭）过了宿主准入后，还要求同源 Origin / 自定义头 `x-dsh-agent-control: 1` 与 `content-type: application/json`，别的网页不能跨站触发；能访问到这个端口的已认证调用者带上自定义头仍可能调用。默认只监听回环地址；如果你的 `webServer` 配置成 `0.0.0.0`，请自行评估。
 
 ## 安装
 
@@ -223,7 +223,7 @@ POST /api/agent-control/shutdown          { }（可空体）→ 202 { ok } ← �
 ## 开发
 
 ```sh
-npm test    # 语法检查 + 337 项离线测试，不需要 DSH 进程，也不碰真实 profile
+npm test    # 语法检查 + 339 项离线测试，不需要 DSH 进程，也不碰真实 profile
 ```
 
 设计与取舍、与 DSH 版本的耦合点、改完的自检清单都在 [AGENTS.md](AGENTS.md)；
